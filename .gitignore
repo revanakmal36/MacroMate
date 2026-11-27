@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+*.key
+data/
+*.db
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+.expo/

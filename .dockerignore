@@ -1,0 +1,6 @@
+.env
+data
+mobile
+tests
+**/__pycache__
+.venv

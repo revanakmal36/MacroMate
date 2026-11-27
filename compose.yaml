@@ -1,0 +1,40 @@
+# Nama proyek lama menjaga akses ke volume Compose yang sudah ada.
+name: rasa
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: rasa
+      POSTGRES_DB: rasa
+      POSTGRES_PASSWORD: ${RASA_DB_PASSWORD:?Atur RASA_DB_PASSWORD di .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rasa -d rasa"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgresql://rasa:${RASA_DB_PASSWORD}@db:5432/rasa
+      JWT_SECRET: ${JWT_SECRET:?Atur JWT_SECRET di .env}
+      OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5vl:7b}
+      SCAN_LIMIT: ${SCAN_LIMIT:-10}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - appdata:/app/data
+  ollama:
+    image: ollama/ollama:latest
+    profiles: [vision]
+    volumes:
+      - models:/root/.ollama
+volumes:
+  pgdata:
+  appdata:
+  models:

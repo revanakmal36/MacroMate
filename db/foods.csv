@@ -1,0 +1,73 @@
+id,name,source,source_ref,calories,carbs_g,protein_g,fat_g,fiber_g
+AP001,Nasi putih,tkpi_kemenkes,AP001,180,39.8,3,0.3,0.2
+AP002,Nasi tim,tkpi_kemenkes,AP002,120,26,2.4,0.4,0.5
+AP005,Nasi merah,tkpi_kemenkes,AP005,149,32.5,2.8,0.4,0.3
+AP010,Jagung muda rebus,tkpi_kemenkes,AP010,142,30.3,5,0.7,0.8
+AP012,Jagung kuning pipil rebus,tkpi_kemenkes,AP012,154,28.4,3.8,3.5,0.7
+AP015,Ketan hitam matang,tkpi_kemenkes,AP015,181,37.3,4,1.2,0.3
+AP017,Ketan putih matang,tkpi_kemenkes,AP017,163,35.7,3,0.4,0.2
+CP060,Susu kedelai,tkpi_kemenkes,CP060,41,5,3.5,2.5,0.2
+CP061,Tahu mentah,tkpi_kemenkes,CP061,80,0.8,10.9,4.7,0.1
+CP062,Tahu goreng,tkpi_kemenkes,CP062,115,2.5,9.7,8.5,0.1
+CP063,Tahu telur,tkpi_kemenkes,CP063,328,24.6,12.6,19.9,0.4
+CP076,Tempe goreng,tkpi_kemenkes,CP076,350,10.4,24.5,26.6,4.2
+CP077,Tempe kedelai mentah,tkpi_kemenkes,CP077,201,13.5,20.8,8.8,1.4
+173944,Pisang segar,usda,173944,89.0,22.8,1.09,0.33,2.6
+173424,Telur rebus,usda,173424,155,1.12,12.6,10.6,0.0
+171477,Dada ayam panggang tanpa kulit,usda,171477,165,0.0,31.0,3.57,0.0
+171413,Minyak zaitun,usda,171413,884,0.0,0.0,100,0.0
+DR008,Bayam segar,tkpi_kemenkes,DR008,16,2.9,0.9,0.4,0.7
+DR009,Bayam merah segar,tkpi_kemenkes,DR009,41,6.3,2.2,0.8,2.2
+DR010,Bit segar,tkpi_kemenkes,DR010,41,9.6,1.6,0.1,2.6
+DR013,Buncis segar,tkpi_kemenkes,DR013,34,7.2,2.4,0.3,1.9
+DR016,Caisin segar,tkpi_kemenkes,DR016,20,3.4,1.7,0.4,1.2
+167762,"Stroberi, segar",usda,167762,32.0,7.68,0.67,0.3,2.0
+167765,"Semangka, segar",usda,167765,30.0,7.55,0.61,0.15,0.4
+169097,"Jeruk manis, segar",usda,169097,47.0,11.8,0.94,0.12,2.4
+169124,"Nanas, segar",usda,169124,50.0,13.1,0.54,0.12,1.4
+169705,Oats (oat utuh kering),usda,169705,389,66.3,16.9,6.9,10.6
+169910,"Mangga, segar",usda,169910,60.0,15.0,0.82,0.38,1.6
+169926,"Pepaya, segar",usda,169926,43.0,10.8,0.47,0.26,1.7
+170894,"Greek yoghurt (yogurt Yunani), tawar tanpa lemak",usda,170894,59.0,3.6,10.2,0.39,0.0
+171075,"Dada ayam dengan kulit, panggang",usda,171075,197,0.0,29.8,7.78,0.0
+171474,"Dada ayam dengan kulit, mentah",usda,171474,172,0.0,20.8,9.25,0.0
+171688,"Apel dengan kulit, segar",usda,171688,52.0,13.8,0.26,0.17,2.4
+171705,"Alpukat, segar",usda,171705,160,8.53,2.0,14.7,6.7
+171796,"Daging sapi giling 15% lemak, mentah",usda,171796,215,0.0,18.6,15.0,0.0
+172373,"Paha bawah ayam dengan kulit, mentah",usda,172373,161,0.11,18.1,9.2,0.0
+172376,"Paha bawah ayam tanpa kulit, panggang",usda,172376,155,0.0,24.2,5.7,0.0
+172385,"Paha atas ayam dengan kulit, mentah",usda,172385,221,0.25,16.5,16.6,0.0
+172388,"Paha atas ayam tanpa kulit, panggang",usda,172388,179,0.0,24.8,8.15,0.0
+172470,"Peanut butter (selai kacang halus), tanpa garam",usda,172470,598,22.3,22.2,51.4,5.0
+173044,"Jambu biji, segar",usda,173044,68.0,14.3,2.55,0.95,5.4
+173612,"Paha bawah ayam dengan kulit, panggang",usda,173612,191,0.0,23.4,10.2,0.0
+173614,"Paha bawah ayam tanpa kulit, mentah",usda,173614,116,0.0,19.4,3.71,0.0
+173625,"Paha atas ayam dengan kulit, panggang",usda,173625,232,0.0,23.3,14.7,0.0
+173627,"Paha atas ayam tanpa kulit, mentah",usda,173627,121,0.0,19.7,4.12,0.0
+174030,"Daging sapi giling 10% lemak, mentah",usda,174030,176,0.0,20.0,10.0,0.0
+174216,"Kerang biru, mentah",usda,174216,86.0,3.69,11.9,2.24,0.0
+174223,"Cumi-cumi, mentah",usda,174223,92.0,3.08,15.6,1.38,0.0
+174266,"Peanut butter (selai kacang halus), dengan garam",usda,174266,598,22.3,22.2,51.4,5.0
+175168,"Ikan salmon Atlantik budidaya, matang panas kering",usda,175168,206,0.0,22.1,12.4,0.0
+175176,"Ikan nila, mentah",usda,175176,96.0,0.0,20.1,1.7,0.0
+175177,"Ikan nila, matang panas kering",usda,175177,128,0.0,26.2,2.65,0.0
+171077,"Dada ayam tanpa kulit dan tulang, mentah",usda,171077,120,0.0,22.5,2.62,0.0
+175179,"Udang, mentah",usda,175179,85.0,0.0,20.1,0.51,
+175180,"Udang, matang",usda,175180,99.0,0.2,24.0,0.28,
+173905,"Oatmeal matang dengan air, tanpa garam",usda,173905,71,12,2.54,1.52,1.7
+171287,"Telur ayam utuh (dasar, tanpa tambahan minyak)",usda,171287,143,0.72,12.56,9.51,0
+167755,"Raspberry, segar",usda,167755,52,11.94,1.2,0.65,6.5
+171711,"Blueberry, segar",usda,171711,57,14.49,0.74,0.33,2.4
+173946,"Blackberry, segar",usda,173946,43,9.61,1.39,0.49,5.3
+171284,Yoghurt tawar susu penuh,usda,171284,61,4.66,3.47,3.25,0
+171016,Minyak wijen,usda,171016,884,0,0,100,0
+174529,Saus tiram siap pakai,usda,174529,51,10.92,1.35,0.25,0.3
+174277,"Kecap asin (shoyu, kedelai dan gandum)",usda,174277,53,4.93,8.14,0.57,0.8
+168556,Saus tomat (ketchup),usda,168556,101,27.4,1.04,0.1,0.3
+172234,Mustard kuning siap pakai,usda,172234,60,5.83,3.74,3.34,4
+173469,Cuka apel,usda,173469,21,0.93,0,0,0
+BP045,Kerupuk udang goreng,tkpi_kemenkes,BP045,477,68.5,4.7,20.5,5
+BP042,Kerupuk kemplang goreng,tkpi_kemenkes,BP042,504,57.1,5.6,28.1,0.3
+BP044,Kerupuk mie kuning goreng,tkpi_kemenkes,BP044,476,71.3,0.1,21.1,4.2
+MY221010,Mie goreng (mi gandum matang),myfcd,221010,165,23.9,5.5,5.3,0.2
+EST-BP044,Kerupuk (perkiraan dari kerupuk mie kuning goreng),tkpi_estimate,BP044,476,71.3,0.1,21.1,4.2
