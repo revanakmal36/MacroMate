@@ -22,11 +22,19 @@ export function plannerScreen(root,profile,onSave){
   if(!card)return false;
   card.open=true;card.querySelector('summary').focus();card.scrollIntoView({block:'nearest'});return true;
  }
+ function recipeLinks(title, id){
+  const query = encodeURIComponent(words('resep ', 'recipe ') + title.trim());
+  const video = id === 'nasi-ayam'
+   ? '<a href="https://www.youtube.com/watch?v=0cDcq1hwjVc">'+words('Video variasi nasi ayam · California WIC','Chicken and rice variation · California WIC')+'</a>' : '';
+  return `<p class="actions"><a href="https://www.google.com/search?q=${query}">${words('Cari resep di Google','Find recipes on Google')}</a>
+   <a href="https://www.youtube.com/results?search_query=${query}">${words('Cari video di YouTube','Find videos on YouTube')}</a>${video}</p>`;
+ }
  function recipeCard(r,index){
   return `<details class="card recipe"><summary><span class="recipe-number">${index+1}</span><span><strong>${esc(r.title)}</strong><small>${fmt(r.totals.calories)} ${tr('kkal')} · ${fmt(r.totals.protein_g,1)} g protein</small></span></summary>
   <div class="recipe-body"><p class="nutrients">${esc(nutrientText(r.totals))}</p>
   <h3>${words('Bahan untuk satu porsi','Ingredients for one serving')}</h3><ul class="recipe-ingredients">${r.ingredients.map(i=>`<li><span>${esc(i.food.name)}</span><strong>${fmt(i.grams)} g</strong></li>`).join('')}</ul>
   <h3>${words('Cara membuat','Method')}</h3><ol>${r.steps.map(s=>'<li>'+esc(s)+'</li>').join('')}</ol>
+  ${recipeLinks(r.title,r.id)}
   <button type="button" class="ghost" data-log="${index}">${words('Catat menu untuk hari ini','Log this meal for today')}</button></div></details>`;
  }
  async function search(){
@@ -38,6 +46,7 @@ export function plannerScreen(root,profile,onSave){
    form.goal.value=result.goal;form.meal.value=result.meal;selectedMeal=result.meal;recipes=result.recipes;
    if(!recipes.length){
     info.textContent=result.unknown_terms.length?words('Kata yang belum dikenali: ','Words not recognized: ')+result.unknown_terms.join(', ')+'. '+words('Coba nama bahan seperti ayam, oat, atau tempe.','Try an ingredient such as chicken, oats, or tempeh.'):words('Belum ada resep yang cocok. Coba waktu makan atau bahan lain.','No matching recipes yet. Try another meal time or ingredient.');
+    if(form.question.value.trim())list.innerHTML=recipeLinks(form.question.value);
     return;
    }
    info.textContent=words('Target harian ','Daily target ')+fmt(result.target_kcal)+' '+tr('kkal')+' · '+words('Perkiraan alokasi untuk ','Planning share for ')+meals[selectedMeal].toLowerCase()+' '+Math.round(result.share*100)+'%.';

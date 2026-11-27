@@ -5,6 +5,9 @@ import {WebView} from 'react-native-webview';
 import * as Picker from 'expo-image-picker';
 import * as Manipulator from 'expo-image-manipulator';
 
+import {useVoice} from './voice';
+import {requestReminderPermission,syncScheduledReminder} from './reminders';
+
 const h=React.createElement;
 const configured=process.env.EXPO_PUBLIC_SERVER_URL||'';
 function getOrigin(){
@@ -22,6 +25,9 @@ const style=StyleSheet.create({
 });
 function Journal(){
  const web=useRef(null),inCamera=useRef(false),canBack=useRef(false);
+ const handleVoice=useVoice(web);
+ const reminderQueue=useRef(Promise.resolve());
+ const [language,setLanguage]=useState('id');
  const [attempt,setAttempt]=useState(0),[error,setError]=useState('');
  useEffect(()=>{
   if(Platform.OS!=='android')return;
@@ -35,6 +41,24 @@ function Journal(){
  async function message({nativeEvent}){
   let msg;
   try{if(new URL(nativeEvent.url).origin!==origin)return;msg=JSON.parse(nativeEvent.data)}catch{return}
+  if(msg.action==='language'&&['id','en'].includes(msg.language)){setLanguage(msg.language);return}
+  if(msg.action==='reminder-permission'||msg.action==='sync-reminder'){
+   const run=async()=>{
+    const notifications=require('expo-notifications');
+    if(msg.action==='sync-reminder'){await syncScheduledReminder(notifications,msg);return}
+    const granted=await requestReminderPermission(notifications,Platform.OS,msg.language==='en');
+    return granted;
+   };
+   const result=reminderQueue.current.then(run);
+   reminderQueue.current=result.catch(()=>{});
+   if(msg.action==='reminder-permission'){
+    const granted=await result.catch(()=>false);
+    const detail=JSON.stringify({request:msg.request,granted});
+    web.current?.injectJavaScript('window.dispatchEvent(new CustomEvent("macromate-reminder-permission",{detail:'+detail+'}));true;');
+   }
+   return;
+  }
+  if(msg.action==='voice'||msg.action==='cancel-voice'){await handleVoice(msg);return}
   if(msg.action!=='photo'||!['camera','gallery'].includes(msg.source)||inCamera.current)return;
   inCamera.current=true;
   try{
@@ -53,7 +77,9 @@ function Journal(){
  function navigate(req){
   if(req.url==='about:blank')return false;
   try{const u=new URL(req.url);if(u.origin===origin)return true;
-   if(u.protocol==='https:'&&u.hostname==='doi.org')Linking.openURL(u.href).catch(()=>{});
+   const recipeLink=(u.origin==='https://www.google.com' && u.pathname==='/search') ||
+    (u.origin==='https://www.youtube.com' && ['/results','/watch'].includes(u.pathname));
+   if(recipeLink || u.origin==='https://doi.org')Linking.openURL(u.href).catch(()=>{});
   }catch{}
   return false;
  }
@@ -61,8 +87,8 @@ function Journal(){
  return h(SafeAreaView,{style:style.fill},
    h(StatusBar,{barStyle:'dark-content',backgroundColor:'#f8f8f1'}),
    offline?h(View,{style:style.center},h(Text,{style:style.title},'MacroMate'),
-     h(Text,{style:style.body},origin?'Server jurnal belum terjangkau. Periksa koneksi lalu coba lagi.':'Atur EXPO_PUBLIC_SERVER_URL ke alamat server MacroMate, lalu buka ulang aplikasi.'),
-     origin?h(TouchableOpacity,{style:style.button,onPress:()=>{setError('');setAttempt(n=>n+1)}},h(Text,{style:{color:'white'}},'Coba lagi')):null)
+     h(Text,{style:style.body},language==='en'?(origin?'Cannot reach the journal server. Check your connection and try again.':'Set EXPO_PUBLIC_SERVER_URL to your MacroMate server and reopen the app.'):origin?'Server jurnal belum terjangkau. Periksa koneksi lalu coba lagi.':'Atur EXPO_PUBLIC_SERVER_URL ke alamat server MacroMate, lalu buka ulang aplikasi.'),
+     origin?h(TouchableOpacity,{style:style.button,onPress:()=>{setError('');setAttempt(n=>n+1)}},h(Text,{style:{color:'white'}},language==='en'?'Try again':'Coba lagi')):null)
    :h(WebView,{key:attempt,ref:web,source:{uri:origin+'/'},onMessage:message,
      onNavigationStateChange:s=>{canBack.current=s.canGoBack},onShouldStartLoadWithRequest:navigate,
      originWhitelist:['http://*','https://*'],setSupportMultipleWindows:false,javaScriptCanOpenWindowsAutomatically:false,
