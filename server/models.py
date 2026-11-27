@@ -77,7 +77,12 @@ class Meal(Model):
     items: list[Portion] = Field(min_length=1,max_length=40)
 
 
+class PhotoDensity(Density):
+    fiber_g: float = Field(ge=0, le=100)
+
+
 class Detection(Model):
+    per_100g: PhotoDensity
     search_en: str = Field(default="",max_length=100)
     item_name: str = Field(min_length=1,max_length=100)
     cooking_method: str = Field(max_length=60)

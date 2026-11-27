@@ -296,6 +296,19 @@ def match(c,item,user):
             if ref_id:
                 food=reference.index()[0][ref_id]
                 break
+    if not food:
+        method = item.cooking_method.strip().lower()
+        food = c.one("""SELECT * FROM foods WHERE lower(name)=? AND created_by_user_id=?
+                     AND (source!='ai_estimate' OR source_ref=?) ORDER BY source DESC LIMIT 1""",
+                     (name,user,method))
+        if not food:
+            fid = str(uuid5(NAMESPACE_URL, json.dumps([user,name,method])))
+            estimate = item.per_100g
+            c.run("""INSERT INTO foods(id,name,source,source_ref,created_by_user_id,calories,carbs_g,protein_g,fat_g,fiber_g)
+                     VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING""",
+                  (fid,item.item_name,"ai_estimate",method,user,estimate.calories,estimate.carbs_g,
+                   estimate.protein_g,estimate.fat_g,estimate.fiber_g))
+            food = c.one("SELECT * FROM foods WHERE id=? AND created_by_user_id=?", (fid,user))
     density={k:food[k] if food else None for k in (*NUTRIENTS,"fiber_g")}
     return dict(reference_query=item.search_en or item.item_name,item_name=food["name"] if food else item.item_name,food_id=food["id"] if food else None,
                 cooking_method=item.cooking_method,weight_g=item.weight_g,optional=item.optional,

@@ -25,6 +25,7 @@ Bedakan kerupuk tipis berpori dari irisan roti; jika ragu beri optional=true. Ja
 beri, atau bahan kerupuk. Bedakan oats kering dan bubur oatmeal matang. Telur utuh/kocok: nama "Telur",
 sekitar 50 g tanpa cangkang per butir; perkirakan jumlah yang terlihat. Laporkan hidangan atau komponennya
 tanpa menghitung telur/lauk dua kali. optional=false untuk bahan jelas, true jika identitas meragukan.
+Untuk setiap bahan isi per_100g dengan estimasi kalori (kkal), karbohidrat, protein, lemak, dan serat (gram) per 100 gram sesuai kondisi saat disajikan.
 search_en adalah kata pencarian Inggris pendek (bahan dan olahan yang terlihat), untuk pencocokan USDA."""
 
 
