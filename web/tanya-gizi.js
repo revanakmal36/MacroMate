@@ -21,21 +21,32 @@ function bubble(role, author, text) {
 }
 
 const launch = el('button');
-launch.className = 'btn';
-launch.style.cssText = 'position:fixed;bottom:calc(1rem + env(safe-area-inset-bottom));right:1rem;z-index:8';
-const refresh = () => { launch.textContent = words('Tanya gizi', 'Nutrition chat'); };
+launch.className = 'round nutrition-launcher';
+launch.type = 'button';
+launch.setAttribute('aria-haspopup', 'dialog');
+launch.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M20.5 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.2 0-2.5-.2-3.5-.7L4 20.5l1.2-4.3a8.5 8.5 0 1 1 15.3-4.7Z"/><path d="M8 10h8M8 13.5h5"/></svg>';
+const refresh = () => {
+  launch.title = words('Tanya gizi', 'Nutrition chat');
+  launch.setAttribute('aria-label', launch.title);
+};
 refresh();
 new MutationObserver(refresh).observe(document.documentElement, {attributes:true, attributeFilter:['lang']});
 let activeDialog;
 export function setChatAvailable(available) {
   if (available && session()?.access_token) {
-    if (!launch.isConnected) document.body.append(launch);
+    if (!launch.isConnected) document.querySelector('.header-tools').prepend(launch);
     return;
   }
   launch.remove();
   activeDialog?.remove();
   activeDialog = undefined;
 }
+
+// Older app entry points render the authenticated account link without calling this module.
+const account = document.querySelector('#account');
+const syncAccount = () => setChatAvailable(Boolean(account.querySelector('.profile-icon')));
+new MutationObserver(syncAccount).observe(account, {childList:true});
+syncAccount();
 
 launch.onclick = () => {
   if (!launch.isConnected || !session()?.access_token || activeDialog?.open) return;
@@ -44,7 +55,7 @@ launch.onclick = () => {
   dialog.className = 'nutrition-chat';
   const header = el('div');
   header.className = 'rowline';
-  const heading = el('h2', launch.textContent);
+  const heading = el('h2', launch.title);
   heading.id = 'nutrition-chat-title';
   dialog.setAttribute('aria-labelledby', heading.id);
   const close = el('button', words('Tutup','Close'));

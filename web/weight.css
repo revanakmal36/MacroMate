@@ -4,3 +4,10 @@
 #weight-progress form{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:.65rem;align-items:end}
 #weight-progress label{display:grid;gap:.3rem}
 @media(max-width:600px){#weight-progress form{grid-template-columns:1fr}#weight-progress{padding:1rem}}
+#weight-progress [role=status]:empty,#weight-progress .weight-stats:empty{display:none}
+.weight-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,5rem),1fr));gap:.5rem;margin:.75rem 0}
+.weight-stats>div{background:#f1f4ea;padding:.55rem .65rem;border-radius:.7rem}
+.weight-stats dt,.weight-caption small{font-size:.8rem;color:#53665a}
+.weight-stats dd{margin:.15rem 0 0;font-weight:700;font-variant-numeric:tabular-nums}
+.weight-caption{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.3rem 1rem}
+.weight-caption strong{font-size:.85rem}
