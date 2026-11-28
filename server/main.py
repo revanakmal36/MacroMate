@@ -354,12 +354,14 @@ def scan(file:UploadFile=File(...),meal_type:MealType=Form(...),logged_date:date
         raise HTTPException(413,"Ukuran foto maksimal 2 MB.")
     image=vision.clean_image(raw)
     usage_day=str(today())
-    with db(True) as c:
-        result=c.run("""INSERT INTO scan_usage VALUES(?,?,1) ON CONFLICT(user_id,day) DO UPDATE
-                        SET attempts=scan_usage.attempts+1 WHERE scan_usage.attempts<?""",
-                     (user,usage_day,int(os.getenv("SCAN_LIMIT","10"))))
-        if not result.rowcount:
-            raise HTTPException(429,"Kuota pemindaian harian sudah tercapai.")
+    scan_limit = int(os.getenv("SCAN_LIMIT", "0"))
+    if scan_limit > 0:
+        with db(True) as c:
+            result=c.run("""INSERT INTO scan_usage VALUES(?,?,1) ON CONFLICT(user_id,day) DO UPDATE
+                            SET attempts=scan_usage.attempts+1 WHERE scan_usage.attempts<?""",
+                         (user,usage_day,scan_limit))
+            if not result.rowcount:
+                raise HTTPException(429,"Kuota pemindaian harian sudah tercapai.")
     key=None
     try:
         items=vision.detect(image,food_hint) if food_hint.strip() else vision.detect(image)
@@ -374,8 +376,9 @@ def scan(file:UploadFile=File(...),meal_type:MealType=Form(...),logged_date:date
                   (mid,user,day,meal_type,key,json.dumps(candidates),vision.model_name()))
             return meal_view(c,mid,user)
     except Exception:
-        with db(True) as c:
-            c.run("UPDATE scan_usage SET attempts=attempts-1 WHERE user_id=? AND day=?",(user,usage_day))
+        if scan_limit > 0:
+            with db(True) as c:
+                c.run("UPDATE scan_usage SET attempts=attempts-1 WHERE user_id=? AND day=?",(user,usage_day))
         if key:
             vision.remove_photo(key)
         raise
