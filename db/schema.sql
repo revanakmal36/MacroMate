@@ -59,3 +59,8 @@ CREATE TABLE IF NOT EXISTS intake_reminders (
  enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),
  at_time TEXT NOT NULL DEFAULT '20:00', dismissed_day DATE
 );
+
+CREATE TABLE IF NOT EXISTS personal_menus (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL, ingredients TEXT NOT NULL, method TEXT NOT NULL
+);

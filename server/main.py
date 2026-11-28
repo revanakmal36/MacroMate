@@ -100,6 +100,27 @@ def references(user=user_dep):
     return [dict(author=a,topic=t,url="https://doi.org/"+d) for a,t,d in REFERENCES]
 
 
+from pydantic import BaseModel, Field
+
+class PersonalMenu(BaseModel):
+    title: str = Field(min_length=1, max_length=100, pattern=r"\S")
+    ingredients: str = Field(default="", max_length=2000)
+    method: str = Field(default="", max_length=3000)
+
+@api.get("/menu/personal")
+def personal_menus(user=user_dep):
+    with db() as c:
+        return c.all("SELECT id,title,ingredients,method FROM personal_menus WHERE user_id=? ORDER BY title,id",(user,))
+
+@api.post("/menu/personal",status_code=201)
+def save_personal_menu(body:PersonalMenu,user=user_dep):
+    menu = {k:v.strip() for k,v in body.model_dump().items()}
+    with db(True) as c:
+        mid = uid()
+        c.run("INSERT INTO personal_menus(id,user_id,title,ingredients,method) VALUES(?,?,?,?,?)",
+              (mid,user,menu["title"],menu["ingredients"],menu["method"]))
+    return dict(id=mid,**menu)
+
 @api.get("/menu/recommendations")
 def menu(q:str=Query("", max_length=180), goal:Literal["lose","maintain","gain"]|None=None,
          meal:MealType="lunch", language:Literal["id","en"]="id", user=user_dep):
@@ -319,7 +340,7 @@ def match(c,item,user):
 
 
 @api.post("/meals/scan")
-def scan(file:UploadFile=File(...),meal_type:MealType=Form(...),logged_date:date=Form(...), share_with_groq:bool=Form(False), share_with_gemini:bool=Form(False), user=user_dep):
+def scan(file:UploadFile=File(...),meal_type:MealType=Form(...),logged_date:date=Form(...), share_with_groq:bool=Form(False), share_with_gemini:bool=Form(False), food_hint:str=Form("",max_length=120), user=user_dep):
     if vision.provider() == "disabled":
         raise HTTPException(503, "Pemindaian foto belum diaktifkan pada hosting ini.")
     if vision.provider() == "groq" and not share_with_groq:
@@ -340,7 +361,7 @@ def scan(file:UploadFile=File(...),meal_type:MealType=Form(...),logged_date:date
             raise HTTPException(429,"Kuota pemindaian harian sudah tercapai.")
     key=None
     try:
-        items=vision.detect(image)
+        items=vision.detect(image,food_hint) if food_hint.strip() else vision.detect(image)
         mid=uid()
         if not vision.HOSTED or os.getenv("S3_BUCKET"):
             key=f"{user}/{mid}.jpg"

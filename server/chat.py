@@ -65,26 +65,8 @@ def reference_reply(body):
 
 @router.post("/chat")
 def chat(body: Question, user=Depends(auth.current)):
-    # Balas sapaan singkat sebelum meminta rujukan.
-    phrase = " ".join(body.question.casefold().strip().strip("!?., ????").split())
-    english = body.language == "en"
-
-    if phrase in {"halo", "hai", "hei", "hi", "hey", "hello", "halo bot",
-                  "selamat pagi", "selamat siang", "selamat sore", "selamat malam",
-                  "good morning", "good afternoon", "good evening"}:
-        return {
-            "text": "Hi! ?? How can I help with nutrition, food, or your meal journal?"
-                    if english else "Halo! ?? Ada yang ingin kamu tanyakan soal gizi, makanan, atau catatan makanmu?",
-            "sources": [],
-        }
-
-    if phrase in {"terima kasih", "makasih", "terima kasih ya", "makasih ya",
-                  "thanks", "thank you"}:
-        return {
-            "text": "You're welcome! ??" if english else "Sama-sama! ??",
-            "sources": [],
-        }
-
+    if re.fullmatch(r"(halo|hai|hei|hi|hello|hey|selamat (pagi|siang|sore|malam)|good (morning|afternoon|evening))( macromate)?[!.? ]*", body.question.strip().casefold()):
+        return {"text": "Halo! Mau ngobrol soal makanan hari ini atau ada pertanyaan tentang gizi?" if body.language == "id" else "Hi! Would you like to talk about today's meals or ask a nutrition question?", "sources": [], "mode": "conversation"}
     provider = vision.provider()
     if provider == "disabled":
         return reference_reply(body)

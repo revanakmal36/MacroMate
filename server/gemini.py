@@ -42,7 +42,7 @@ def generate(prompt, *, messages=(), image=None):
         response = httpx.post(
             f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
             headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"].strip()},
-            json=payload, timeout=httpx.Timeout(55, connect=6),
+            json=payload, timeout=httpx.Timeout(90 if image is not None else 55, connect=6),
         )
         if not response.is_success:
             status = response.status_code
