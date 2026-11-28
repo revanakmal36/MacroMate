@@ -10,6 +10,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from fastapi import HTTPException
 from .db import DATA, HOSTED
 from .models import VisionResult
+from .groq_client import VISION_MODELS, completion, json_content
 
 def provider():
     if os.getenv("GROQ_API_KEY"):
@@ -19,7 +20,7 @@ def provider():
 
 def model_name():
     if provider() == "groq":
-        return "qwen/qwen3.8-27b"
+        return os.getenv("GROQ_VISION_MODEL") or VISION_MODELS[0]
     return os.getenv("OLLAMA_MODEL", "qwen2.5vl:7b")
 
 PROMPT = """Identifikasi makanan yang terlihat, dengan nama Indonesia singkat dan berat sajian edible dalam gram.
@@ -51,20 +52,13 @@ def groq_result(image, prompt=PROMPT, schema=VisionResult):
         {"type": "text", "text": instruction},
         {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(image).decode()}},
     ]
+    raw = completion({"model": model_name(), "messages": [{"role": "user", "content": content}],
+                      "response_format": {"type":"json_object"}, "temperature":0,
+                      "max_completion_tokens":2000}, photo=True)
     try:
-        response = httpx.post("https://api.groq.com/openai/v1/chat/completions",
-            headers={"Authorization": "Bearer " + os.environ["GROQ_API_KEY"]},
-            json={"model": model_name(), "messages": [{"role": "user", "content": content}],
-                  "response_format": {"type": "json_object"}, "temperature": 0, "max_completion_tokens": 2000},
-            timeout=httpx.Timeout(55, connect=5))
-        if response.status_code == 429:
-            raise HTTPException(429, "Kuota penyedia foto tercapai. Coba lagi nanti atau catat manual.")
-        response.raise_for_status()
-        return response.json()["choices"][0]["message"]["content"]
-    except httpx.HTTPError:
-        raise HTTPException(503, "Layanan foto belum tersedia. Silakan catat manual.")
-    except (ValueError, IndexError, KeyError, TypeError):
-        raise HTTPException(502, "Format respons layanan foto tidak valid.")
+        return json.dumps(json_content(raw))
+    except ValueError:
+        raise HTTPException(502,"Format analisis foto Groq tidak valid. Coba pindai ulang.")
 
 
 def ollama_result(image, prompt=PROMPT, schema=VisionResult):

@@ -7,6 +7,19 @@ const el = (tag, text = '') => {
   node.textContent = text;
   return node;
 };
+const styles = el('link');
+styles.rel = 'stylesheet';
+styles.href = new URL('./nutrition-chat.css', import.meta.url).href;
+document.head.append(styles);
+
+function bubble(role, author, text) {
+  const item = el('article');
+  item.className = 'chat-line ' + role;
+  item.append(el('small', author));
+  text.split(/\n\s*\n/).filter(Boolean).forEach(part => item.append(el('p', part)));
+  return item;
+}
+
 const launch = el('button');
 launch.className = 'btn';
 launch.style.cssText = 'position:fixed;bottom:calc(1rem + env(safe-area-inset-bottom));right:1rem;z-index:8';
@@ -17,7 +30,7 @@ document.body.append(launch);
 
 launch.onclick = () => {
   const dialog = el('dialog');
-  dialog.style.cssText = 'width:min(34rem,94vw);padding:1.1rem;border:1px solid #c9d3c5;border-radius:18px;color:#233e30;background:#fffef8';
+  dialog.className = 'nutrition-chat';
   const header = el('div');
   header.className = 'rowline';
   const heading = el('h2', launch.textContent);
@@ -31,7 +44,7 @@ launch.onclick = () => {
   const history = [];
   const log = el('div');
   log.setAttribute('role','log');
-  log.style.cssText = 'overflow:auto;max-height:40vh;white-space:pre-wrap;overflow-wrap:anywhere';
+  log.className = 'chat-log';
   const note = el('p', words('Pesan dan konteks percakapan ini dikirim ke penyedia AI yang dikonfigurasi. Hindari data identitas pribadi.',
     'Your messages and recent conversation are sent to the configured AI provider. Leave out identifying details.'));
   note.className = 'fine';
@@ -42,6 +55,7 @@ launch.onclick = () => {
   input.maxLength = 800;
   input.required = true;
   input.rows = 2;
+  input.placeholder = words('Tulis pertanyaan tentang gizi…','Ask a nutrition question…');
   label.append(input);
   const send = el('button', words('Kirim','Send'));
   send.type = 'submit';
@@ -66,10 +80,16 @@ launch.onclick = () => {
     send.disabled = true;
     input.readOnly = true;
     status.textContent = words('Menyusun jawaban…','Preparing answer…');
+    const questionBubble = bubble('from-user',words('Anda','You'),question);
+    log.append(questionBubble);
+    input.value = '';
+    log.scrollTop = log.scrollHeight;
     try {
       const result = await api('/chat','POST',{question,history:history.slice(-6),language:lang});
       if (!dialog.isConnected) return;
-      log.append(el('strong',words('Anda','You')),el('p',question),el('strong','MacroMate'),el('p',result.text));
+      const author = result.mode === 'reference' ? words('MacroMate · Rujukan lokal','MacroMate · Local reference') : 'MacroMate';
+      const reply = bubble('from-bot',author,result.text);
+      log.append(reply);
       for (const source of result.sources) {
         const para = el('p');
         if (source.url) {
@@ -79,13 +99,16 @@ launch.onclick = () => {
           link.rel = 'noopener noreferrer';
           para.append(link);
         } else para.textContent = source.name;
-        log.append(para);
+        para.className = "chat-source";
+        reply.append(para);
       }
       history.push({role:'user',content:question},{role:'assistant',content:result.text});
       log.scrollTop = log.scrollHeight;
       input.value = '';
       status.textContent = '';
     } catch (error) {
+      questionBubble.remove();
+      input.value = question;
       status.textContent = error.message;
     } finally {
       input.readOnly = false;
