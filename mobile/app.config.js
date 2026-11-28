@@ -1,6 +1,6 @@
 const local = process.env.RASA_LOCAL_HTTP === '1';
 module.exports = {
-  name:'MacroMate', slug:'rasa-jurnal', version:'1.0.0', orientation:'portrait',
+  name:'VibeFuel', slug:'rasa-jurnal', version:'1.0.0', orientation:'portrait',
   android:{package:'id.jurnalrasa.mobile',blockedPermissions:['android.permission.RECORD_AUDIO']},
   ios:{bundleIdentifier:'id.jurnalrasa.mobile',supportsTablet:true,infoPlist:{
     NSLocalNetworkUsageDescription:'Mengakses server jurnal di jaringan lokal Anda.',

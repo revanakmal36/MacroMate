@@ -46,7 +46,7 @@ export async function reminderSettings(container){
  <label class="check"><input type="checkbox" name="enabled" ${enabled?'checked':''}>${words('Tampilkan pengingat di aplikasi','Show an in-app reminder')}</label>
  <label class="field">${words('Mulai pukul (WIB)','Starting time (Jakarta)')}<input type="time" name="at_time" required value="${esc(at_time)}"></label>
  ${window.ReactNativeWebView?`<label class="check"><input type="checkbox" name="device" ${localStorage.getItem(prefKey(owner))==='yes'?'checked':''}>${words('Jadwalkan juga notifikasi di ponsel ini','Also schedule a notification on this phone')}</label><p class="fine">${words('Buka aplikasi sebelum jam pengingat setiap hari. Ponsel menggunakan catatan terakhir yang disinkronkan saat menentukan jadwal hari itu.','Open the app before the reminder time each day. The phone uses the last synced log to schedule that day’s reminder.')}</p>`:''}
- <p class="fine">${words('Pengingat muncul saat MacroMate terbuka dan asupan yang tercatat masih di bawah target.','Reminders appear while MacroMate is open if logged intake is below target.')}</p><button class="ghost" type="submit">${words('Simpan pengingat','Save reminder')}</button><p role="status"></p></form>`;
+ <p class="fine">${words('Pengingat muncul saat VibeFuel terbuka dan asupan yang tercatat masih di bawah target.','Reminders appear while VibeFuel is open if logged intake is below target.')}</p><button class="ghost" type="submit">${words('Simpan pengingat','Save reminder')}</button><p role="status"></p></form>`;
  const form=container.querySelector('form');
  form.onsubmit=async e=>{
   e.preventDefault();const b=form.querySelector('button');b.disabled=true;

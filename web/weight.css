@@ -1,0 +1,6 @@
+#weight-progress{margin:1rem 0}
+#weight-progress svg{width:100%;height:9rem;display:block}
+#weight-progress summary{cursor:pointer;font-weight:600;padding:.8rem 0}
+#weight-progress form{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:.65rem;align-items:end}
+#weight-progress label{display:grid;gap:.3rem}
+@media(max-width:600px){#weight-progress form{grid-template-columns:1fr}#weight-progress{padding:1rem}}

@@ -18,7 +18,7 @@ async def lifespan(app):
     init()
     yield
 
-app=FastAPI(title="MacroMate • API jurnal gizi",version="1.0.0",lifespan=lifespan)
+app=FastAPI(title="VibeFuel • API jurnal gizi",version="1.0.0",lifespan=lifespan)
 api=APIRouter(prefix="/api/v1")
 api.include_router(auth.router)
 from .chat import router as chat_router
@@ -447,5 +447,7 @@ def daily(day:date|None=Query(None,alias="date"),user=user_dep):
                     meals=meals,drafts=[r for r in all_meals if r["status"]=="draft"],week=week)
 
 
+from .weight import router as weight_router
+api.include_router(weight_router)
 app.include_router(api)
 app.mount("/",StaticFiles(directory=ROOT/"web",html=True),name="website")

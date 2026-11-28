@@ -69,7 +69,7 @@ launch.onclick = () => {
   dialog.showModal();
   if (!session()) {
     form.hidden = true;
-    status.textContent = words('Masuk ke MacroMate untuk bertanya.','Sign in to MacroMate to ask a question.');
+    status.textContent = words('Masuk ke VibeFuel untuk bertanya.','Sign in to VibeFuel to ask a question.');
     return;
   }
   input.focus();
@@ -87,7 +87,7 @@ launch.onclick = () => {
     try {
       const result = await api('/chat','POST',{question,history:history.slice(-6),language:lang});
       if (!dialog.isConnected) return;
-      const author = result.mode === 'reference' ? words('MacroMate · Rujukan lokal','MacroMate · Local reference') : 'MacroMate';
+      const author = result.mode === 'reference' ? words('VibeFuel · Rujukan lokal','VibeFuel · Local reference') : 'VibeFuel';
       const reply = bubble('from-bot',author,result.text);
       log.append(reply);
       for (const source of result.sources) {

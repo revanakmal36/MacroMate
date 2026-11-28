@@ -24,7 +24,7 @@ EVIDENCE = {
                "Persistent inadequate intake can lead to undernutrition. Unintentional weight loss, persistent tiredness and weakness can be signs. Seek professional assessment for unintentional weight loss or concern about undernutrition."),
     "photo": ("AI for Dietary Assessment Based on Food Images · Scoping Review", "https://pubmed.ncbi.nlm.nih.gov/39546777/",
               "Food identification and portion estimation from photos can introduce error. An image is not a precise measurement of weight or nutritional composition."),
-    "app": ("MacroMate", "", "The journal uses logged portions; missing entries can leave a gap. Users can review scan ingredients and grams, add known oil or sauce, and remove incorrect items before saving. The chatbot cannot access a user's personal log or diagnose illness.")
+    "app": ("VibeFuel", "", "The journal uses logged portions; missing entries can leave a gap. Users can review scan ingredients and grams, add known oil or sauce, and remove incorrect items before saving. The chatbot cannot access a user's personal log or diagnose illness.")
 }
 
 class Turn(BaseModel):

@@ -49,7 +49,7 @@ function Journal(){
     notifications.setNotificationHandler({handleNotification:async()=>({
      shouldShowBanner:true,shouldShowList:true,shouldShowAlert:true,shouldPlaySound:false,shouldSetBadge:false
     })});
-    await notifications.scheduleNotificationAsync({content:{title:'MacroMate',body:String(msg.text).slice(0,180)},trigger:null});
+    await notifications.scheduleNotificationAsync({content:{title:'VibeFuel',body:String(msg.text).slice(0,180)},trigger:null});
    }catch{/* The journal still displays the milestone. */}
    return;
   }
@@ -100,8 +100,8 @@ function Journal(){
  const offline=!origin||error;
  return h(SafeAreaView,{style:style.fill},
    h(StatusBar,{barStyle:'dark-content',backgroundColor:'#f8f8f1'}),
-   offline?h(View,{style:style.center},h(Text,{style:style.title},'MacroMate'),
-     h(Text,{style:style.body},language==='en'?(origin?'Cannot reach the journal server. Check your connection and try again.':'Set EXPO_PUBLIC_SERVER_URL to your MacroMate server and reopen the app.'):origin?'Server jurnal belum terjangkau. Periksa koneksi lalu coba lagi.':'Atur EXPO_PUBLIC_SERVER_URL ke alamat server MacroMate, lalu buka ulang aplikasi.'),
+   offline?h(View,{style:style.center},h(Text,{style:style.title},'VibeFuel'),
+     h(Text,{style:style.body},language==='en'?(origin?'Cannot reach the journal server. Check your connection and try again.':'Set EXPO_PUBLIC_SERVER_URL to your VibeFuel server and reopen the app.'):origin?'Server jurnal belum terjangkau. Periksa koneksi lalu coba lagi.':'Atur EXPO_PUBLIC_SERVER_URL ke alamat server VibeFuel, lalu buka ulang aplikasi.'),
      origin?h(TouchableOpacity,{style:style.button,onPress:()=>{setError('');setAttempt(n=>n+1)}},h(Text,{style:{color:'white'}},language==='en'?'Try again':'Coba lagi')):null)
    :h(WebView,{key:attempt,ref:web,source:{uri:origin+'/'},onMessage:message,
      onNavigationStateChange:s=>{canBack.current=s.canGoBack},onShouldStartLoadWithRequest:navigate,

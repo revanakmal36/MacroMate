@@ -27,7 +27,7 @@ export function showProgress(box,data,account){
   function notify(){
    if(!enabled()||!hit||data.date!==today()||document.hidden||localStorage.getItem(key+':last')===data.date)return;
    if(native)native.postMessage(JSON.stringify({action:'calorie-milestone',text:title}));
-   else if(Notification.permission==='granted')new Notification('MacroMate',{body:title,tag:'calorie-'+data.date});
+   else if(Notification.permission==='granted')new Notification('VibeFuel',{body:title,tag:'calorie-'+data.date});
    else return;
    localStorage.setItem(key+':last',data.date);
   }
