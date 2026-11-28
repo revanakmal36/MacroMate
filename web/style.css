@@ -171,10 +171,25 @@ nav:not(:empty){position:fixed;bottom:0;left:0;right:0;z-index:5;justify-content
 input.date-control[readonly]{cursor:pointer;background:#fffdf7}
 @media(prefers-reduced-motion:reduce){.flatpickr-calendar,.flatpickr-calendar *{animation:none!important;transition:none!important}}
 
+/* Reserve space for the month and year controls and both navigation arrows. */
+.flatpickr-months .flatpickr-month{
+ position:relative;height:48px;
+}
+.flatpickr-months .flatpickr-current-month{
+ inset:0 36px;width:auto;height:100%;padding:0;
+ display:flex;align-items:center;justify-content:center;gap:4px;
+ font-size:1rem;line-height:normal;
+}
+.flatpickr-months .flatpickr-prev-month,
+.flatpickr-months .flatpickr-next-month{
+ display:grid;place-items:center;width:36px;height:48px;padding:0;
+}
 .flatpickr-current-month .numInputWrapper[hidden]{display:none}
+.flatpickr-current-month .flatpickr-monthDropdown-months,
 .flatpickr-current-month .journal-year-picker{
- width:auto;padding:0 2px;margin-left:4px;border:0;border-radius:4px;
- background:transparent;color:inherit;font:inherit;cursor:pointer
+ flex:0 0 auto;width:auto;min-height:32px;margin:0;padding:2px;
+ border:0;border-radius:4px;background:transparent;color:inherit;
+ font:inherit;cursor:pointer;
 }
 
 .header-tools,.languages button{display:flex;align-items:center;gap:10px}
