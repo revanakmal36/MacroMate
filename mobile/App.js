@@ -42,6 +42,17 @@ function Journal(){
   let msg;
   try{if(new URL(nativeEvent.url).origin!==origin)return;msg=JSON.parse(nativeEvent.data)}catch{return}
   if(msg.action==='language'&&['id','en'].includes(msg.language)){setLanguage(msg.language);return}
+  if(msg.action==='calorie-milestone'){
+   try{
+    const notifications=require('expo-notifications');
+    if(!(await notifications.getPermissionsAsync()).granted)return;
+    notifications.setNotificationHandler({handleNotification:async()=>({
+     shouldShowBanner:true,shouldShowList:true,shouldShowAlert:true,shouldPlaySound:false,shouldSetBadge:false
+    })});
+    await notifications.scheduleNotificationAsync({content:{title:'MacroMate',body:String(msg.text).slice(0,180)},trigger:null});
+   }catch{/* The journal still displays the milestone. */}
+   return;
+  }
   if(msg.action==='reminder-permission'||msg.action==='sync-reminder'){
    const run=async()=>{
     const notifications=require('expo-notifications');

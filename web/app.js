@@ -1,4 +1,5 @@
 import './tanya-gizi.js';
+import {showProgress} from './milestones.js';
 import {tr,lang,locale,setLanguage} from './language.js?v=menu-2';
 import {$,esc,fmt,nutrientText,today,meals,sources,field,select,session,setSession,api,modal,close,notice,submit,dateText} from './core.js?v=menu-2';
 import {openLog,reviewDraft,setScanProvider} from './log.js?v=gemini-1';
@@ -118,10 +119,11 @@ function dash(data){
  root.innerHTML=`<div class="top"><div><p class="eyebrow">${esc(dateText(day))}</p><h1>${displayName?`${tr("Halo")}, <em>${esc(displayName)}</em>`:tr("Jurnal <em>harian.</em>")}</h1></div><div class="actions"><input class="date-control" id="pickday" aria-label="${tr("Tanggal jurnal")}" type="date" value="${day}" max="${today()}"><button class="btn" id="add">＋ ${tr("Catat makan")}</button></div></div>
  <div class="summary"><section class="energy card"><div><p class="eyebrow">${tr("Energi tercatat")}</p><h2>${fmt(cal)} <small>${tr("kkal")}</small></h2><div class="fine">${goal?`${tr("dari")} ${fmt(goal)} ${tr("kkal")} · ${fmt(Math.abs(goal-cal))} ${tr("kkal")} ${goal>=cal?(tr("tersisa")):(tr("di atas target"))}`:(tr("Belum ada target pada tanggal ini"))}</div></div><div class="ring" style="--pct:${Math.min(pc,100)}%"><span>${pc}%</span></div></section>
  <section class="card macro"><p class="eyebrow">${tr("Makronutrien")}</p>${macroBars(t?.macronutrients,data.consumed)}</section></div>
- <div class="journal-grid"><section class="card"><div class="section-head"><h2>${tr("Catatan makan")}</h2><span class="badge">${data.meals.length} ${tr("catatan")}</span></div>
+ <div id="calorie-progress"></div><div class="journal-grid"><section class="card"><div class="section-head"><h2>${tr("Catatan makan")}</h2><span class="badge">${data.meals.length} ${tr("catatan")}</span></div>
  ${data.drafts.map((m,i)=>`<div class="draft rowline"><span>${tr("Draf foto")} · ${meals[m.meal_type]}</span><button class="link" data-draft="${i}">${tr("Periksa")}</button></div>`).join('')}
  ${Object.entries(meals).map(([k,label],i)=>`<div class="meal"><span class="tile"><i>${['☼','◒','☾','✧'][i]}</i></span><div><strong>${label}</strong><small>${entries(k).length?esc(entries(k).map(m=>m.items.map(x=>x.item_name).join(', ')).join(' · ')):(tr("Belum ada makanan"))}</small></div><button class="ghost" data-meal="${k}">${entries(k).length?(tr("Lihat")):(tr("Catat"))}</button></div>`).join('')}</section>
  <aside class="stack"><section class="card"><p class="eyebrow">${tr("Energi")} · ${tr("kkal")}</p><h2>${tr("Tujuh hari")}</h2><div class="week">${weekChart(data.week)}</div></section>${t?`<section class="card"><p class="eyebrow">${tr("Target harian")}</p><p class="metric">${fmt(goal)} <small>${tr("kkal")}</small></p><p class="fine">BMR ${fmt(t.energy.bmr_kcal)} · TDEE ${fmt(t.energy.tdee_kcal)} ${tr("kkal")}</p><a href="#sains">${tr("Dasar ilmiah")} ↗</a></section>`:''}</aside></div>`;
+ if(t && data.progress)showProgress($('#calorie-progress'),data,profile.user.email);
  attachCalendar($('#pickday'),(tr("Tanggal jurnal")),day);
  $('#pickday').onchange=e=>{if(e.target.value && e.target.value<=today()){day=e.target.value;render()}};
  $('#add').onclick=()=>openLog(day,'lunch',render);

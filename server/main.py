@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Quer
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import Response
 from . import auth, vision, reference, local_names, recipes
+from .milestones import calorie_progress
 from .db import db, init, uid, ROOT
 from .models import Biometrics, ProfileEdit, Food, Meal, MealType, ReminderSettings
 from .nutrition import calculate, today, NUTRIENTS, REFERENCES, WIB
@@ -442,7 +443,7 @@ def daily(day:date|None=Query(None,alias="date"),user=user_dep):
         week=c.all("""SELECT logged_date,SUM(total_calories) AS calories FROM meal_logs
                       WHERE user_id=? AND status='confirmed' AND logged_date BETWEEN ? AND ?
                       GROUP BY logged_date ORDER BY logged_date""",(user,str(day-timedelta(days=6)),str(day)))
-        return dict(date=day,target=target,consumed=totals,remaining={k:round(v-totals[k],2) for k,v in goals.items()},
+        return dict(progress=calorie_progress(c,user,day),date=day,target=target,consumed=totals,remaining={k:round(v-totals[k],2) for k,v in goals.items()},
                     meals=meals,drafts=[r for r in all_meals if r["status"]=="draft"],week=week)
 
 

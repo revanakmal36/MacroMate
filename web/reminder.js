@@ -7,7 +7,7 @@ const prefKey=id=>'macromate-device-reminder-'+id;
 function syncNative(at){
  window.ReactNativeWebView?.postMessage(JSON.stringify({action:'sync-reminder',at,language:lang}));
 }
-function askDevice(){
+export function askDevice(){
  return new Promise(resolve=>{
   const request=Array.from(crypto.getRandomValues(new Uint32Array(2))).join('-');
   const finish=granted=>{clearTimeout(timer);window.removeEventListener('macromate-reminder-permission',reply);resolve(granted)};
