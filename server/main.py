@@ -319,11 +319,13 @@ def match(c,item,user):
 
 
 @api.post("/meals/scan")
-def scan(file:UploadFile=File(...),meal_type:MealType=Form(...),logged_date:date=Form(...), share_with_groq:bool=Form(False), user=user_dep):
+def scan(file:UploadFile=File(...),meal_type:MealType=Form(...),logged_date:date=Form(...), share_with_groq:bool=Form(False), share_with_gemini:bool=Form(False), user=user_dep):
     if vision.provider() == "disabled":
         raise HTTPException(503, "Pemindaian foto belum diaktifkan pada hosting ini.")
     if vision.provider() == "groq" and not share_with_groq:
         raise HTTPException(422, "Setujui pengiriman foto ke Groq untuk pemindaian ini.")
+    if vision.provider() == "gemini" and not share_with_gemini:
+        raise HTTPException(422, "Setujui pengiriman foto ke Google Gemini untuk pemindaian ini.")
     day=checked_day(logged_date)
     raw=file.file.read(2_000_001)
     if len(raw)>2_000_000:

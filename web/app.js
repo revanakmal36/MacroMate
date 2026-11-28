@@ -1,7 +1,7 @@
 import './tanya-gizi.js';
 import {tr,lang,locale,setLanguage} from './language.js?v=menu-2';
 import {$,esc,fmt,nutrientText,today,meals,sources,field,select,session,setSession,api,modal,close,notice,submit,dateText} from './core.js?v=menu-2';
-import {openLog,reviewDraft,setScanProvider} from './log.js?v=menu-2';
+import {openLog,reviewDraft,setScanProvider} from './log.js?v=gemini-1';
 import {plannerScreen} from './planner.js?v=menu-2';
 import {refreshReminder,reminderSettings} from './reminder.js?v=menu-2';
 let day=today(),profile,serial=0,lastDashboard='';

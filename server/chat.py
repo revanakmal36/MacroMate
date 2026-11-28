@@ -7,7 +7,7 @@ from typing import Literal
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from . import auth, vision
+from . import auth, gemini, vision
 
 router = APIRouter()
 # Only these source URLs can reach the client as citations.
@@ -82,7 +82,9 @@ For supported answers cite only keys that substantiate the actual answer. No Mar
     messages = [{"role":"system","content":prompt + "\n" + json.dumps(notes) + "\nLanguage: " + body.language},
                 *[m.model_dump() for m in body.history], {"role":"user","content":body.question}]
     try:
-        if provider == "groq":
+        if provider == "gemini":
+            raw = gemini.generate(messages[0]["content"], messages=messages[1:])
+        elif provider == "groq":
             raw = completion({"model":os.getenv("GROQ_CHAT_MODEL") or "openai/gpt-oss-120b",
                               "messages":messages,"max_completion_tokens":2500,"response_format":{"type":"json_object"}})
         else:

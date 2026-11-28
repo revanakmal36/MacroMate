@@ -145,14 +145,16 @@ function photoUI(){
   return;
  }
  const native=!!window.ReactNativeWebView;
- $('#entry').innerHTML=`<p class="sub">${tr("Foto makanan dari atas, lalu periksa bahan dan berat hasil estimasi.")}</p>${native?("<div class=\"actions\"><button class=\"ghost\" id=\"camera\">"+tr("Buka kamera")+"</button><button class=\"ghost\" id=\"gallery\">"+tr("Pilih dari galeri")+"</button></div>"):("<label class=\"field\">"+tr("Foto makanan")+"<input id=\"photo\" class=\"file-input\" type=\"file\" accept=\"image/jpeg,image/png,image/webp\"></label>")}<img id="preview" class="image-preview" alt="${tr("Foto yang akan dipindai")}" hidden>${scanProvider==='groq'?("<label class=\"check\"><input type=\"checkbox\" id=\"cloudconsent\">"+tr("Saya setuju mengirim foto ini ke Groq untuk dianalisis.")+"</label>"):''}<p class="error" role="alert" id="scanerr"></p><button class="btn full" id="scanbtn" disabled>${tr("Pindai foto")}</button>`;
+ const consent={groq:"Saya setuju mengirim foto ini ke Groq untuk dianalisis.",
+   gemini:"Saya setuju mengirim foto ini ke Google Gemini untuk dianalisis."}[scanProvider];
+ $('#entry').innerHTML=`<p class="sub">${tr("Foto makanan dari atas, lalu periksa bahan dan berat hasil estimasi.")}</p>${native?("<div class=\"actions\"><button class=\"ghost\" id=\"camera\">"+tr("Buka kamera")+"</button><button class=\"ghost\" id=\"gallery\">"+tr("Pilih dari galeri")+"</button></div>"):("<label class=\"field\">"+tr("Foto makanan")+"<input id=\"photo\" class=\"file-input\" type=\"file\" accept=\"image/jpeg,image/png,image/webp\"></label>")}<img id="preview" class="image-preview" alt="${tr("Foto yang akan dipindai")}" hidden>${consent?("<label class=\"check\"><input type=\"checkbox\" id=\"cloudconsent\">"+tr(consent)+"</label>"):''}<p class="error" role="alert" id="scanerr"></p><button class="btn full" id="scanbtn" disabled>${tr("Pindai foto")}</button>`;
  if(native){for(const source of ['camera','gallery'])$('#'+source).onclick=()=>window.ReactNativeWebView.postMessage(JSON.stringify({action:'photo',source}))}
  else $('#photo').onchange=ev=>{if(ev.target.files[0])preparePhoto(ev.target.files[0])};
  if(editor.image)preparePhoto(editor.image);
  $('#scanbtn').onclick=async()=>{const e=editor;if(e.locked)return;
- if(scanProvider==='groq'&&!$('#cloudconsent')?.checked){$('#scanerr').textContent=(tr("Centang persetujuan untuk mengirim foto ini."));return}
+ if(consent&&!$('#cloudconsent')?.checked){$('#scanerr').textContent=(tr("Centang persetujuan untuk mengirim foto ini."));return}
  e.locked=true;const btn=$('#scanbtn');btn.disabled=true;btn.textContent=(tr("Menganalisis foto…"));
- const submittedImage=e.image;const form=new FormData();form.set('file',submittedImage,'meal.jpg');form.set('logged_date',e.day);form.set('meal_type',e.type);if(scanProvider==='groq')form.set('share_with_groq','true');
+ const submittedImage=e.image;const form=new FormData();form.set('file',submittedImage,'meal.jpg');form.set('logged_date',e.day);form.set('meal_type',e.type);if(consent)form.set('share_with_'+scanProvider,'true');
  try{const result=await api('/meals/scan','POST',form);if(e===editor&&$('#modal').open)reviewDraft(result,e.done,submittedImage);await e.done()}
  catch(ex){if(e===editor&&$('#scanerr'))$('#scanerr').textContent=ex.message}
  finally{e.locked=false;btn.disabled=false;btn.textContent=(tr("Pindai foto"))}};

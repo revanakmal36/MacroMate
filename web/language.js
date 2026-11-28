@@ -141,6 +141,8 @@ const translations={
  "Pilih dari galeri": "Choose from gallery",
  "Foto makanan": "Food photo",
  "Foto yang akan dipindai": "Photo to scan",
+ "Saya setuju mengirim foto ini ke Google Gemini untuk dianalisis.": "I agree to send this photo to Google Gemini for analysis.",
+ "Setujui pengiriman foto ke Google Gemini untuk pemindaian ini.": "Consent to sending the photo to Google Gemini for this scan.",
  "Saya setuju mengirim foto ini ke Groq untuk dianalisis.": "I agree to send this photo to Groq for analysis.",
  "Pindai foto": "Scan photo",
  "Centang persetujuan untuk mengirim foto ini.": "Give consent before sending this photo.",
