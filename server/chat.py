@@ -67,6 +67,23 @@ def reference_reply(body):
 def chat(body: Question, user=Depends(auth.current)):
     if re.fullmatch(r"(halo|hai|hei|hi|hello|hey|selamat (pagi|siang|sore|malam)|good (morning|afternoon|evening))( macromate)?[!.? ]*", body.question.strip().casefold()):
         return {"text": "Halo! Mau ngobrol soal makanan hari ini atau ada pertanyaan tentang gizi?" if body.language == "id" else "Hi! Would you like to talk about today's meals or ask a nutrition question?", "sources": [], "mode": "conversation"}
+    message = body.question.casefold()
+    message = " ".join(message.translate(str.maketrans(".,!", "   ")).split())
+
+    if message in {"terima kasih", "terima kasih banyak", "makasih", "makasih ya",
+                   "baik terima kasih", "oke makasih", "thanks", "thank you"}:
+        reply = "You're welcome! Happy to help." if body.language == "en" else "Sama-sama! Senang bisa membantu."
+        return {"text": reply, "sources": [], "mode": "conversation"}
+
+    if message in {"baik", "baiklah", "oke", "ok", "sip", "siap", "paham",
+                   "sudah paham", "okay", "got it"}:
+        reply = "Sounds good!" if body.language == "en" else "Sip! Kalau ada pertanyaan lain, saya siap membantu."
+        return {"text": reply, "sources": [], "mode": "conversation"}
+
+    if message in {"dadah", "sampai jumpa", "bye", "goodbye", "see you"}:
+        reply = "See you!" if body.language == "en" else "Sampai jumpa!"
+        return {"text": reply, "sources": [], "mode": "conversation"}
+
     provider = vision.provider()
     if provider == "disabled":
         return reference_reply(body)
