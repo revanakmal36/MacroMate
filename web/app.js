@@ -13,8 +13,8 @@ function allowClose(){
  const modal=$('#modal');
  return !(modal.dataset.edited || modal.querySelector('#basket .basketrow, #preview:not([hidden])')) || discardInput();
 }
-$('#close').onclick=()=>{if(allowClose())close()};
-$('#modal').addEventListener('cancel',event=>{if(!allowClose())event.preventDefault()});
+$('#close').onclick=async()=>{if(await allowClose())close()};
+$('#modal').addEventListener('cancel',async event=>{event.preventDefault();if(await allowClose())close()});
 $('#modal').addEventListener('input',event=>{
  if(event.target.matches('textarea, select, input:not(#query)'))$('#modal').dataset.edited='1';
 });
@@ -79,9 +79,9 @@ function profileScreen(){
  root.innerHTML=`<div class="box"><p class="eyebrow">${tr("Data pribadi")}</p><h1>${b.id?(tr("Profil dan target")):(tr("Hitung target awal"))}</h1><p class="sub">${esc(u.email)} · ${tr("Lahir")} ${esc(u.birth_date)}</p><form class="card">${field((tr("Nama tampilan")),'display_name','text',`maxlength="100" autocomplete="name" value="${esc(u.display_name||'')}"`).replace(' required','')}<div class="pair">${field((tr("Tanggal lahir")),'birth_date','date',`value="${esc(u.birth_date)}" max="${today()}"`)}${select((tr("Jenis kelamin")),'gender',{male:(tr("Laki-laki")),female:(tr("Perempuan"))},u.gender)}</div><div class="pair">${field((tr("Berat badan (kg)")),'weight_kg','number',`min="25" max="300" step="0.1" value="${b.weight_kg??''}"`)}${field((tr("Tinggi badan (cm)")),'height_cm','number',`min="100" max="250" step="0.1" value="${b.height_cm??''}"`)}</div>${select((tr("Aktivitas harian")),'activity_level',{sedentary:(tr("Sedenter · banyak duduk")),light:(tr("Ringan")),moderate:(tr("Sedang")),heavy:(tr("Berat")),very_heavy:(tr("Sangat berat"))},b.activity_level)}${select((tr("Tujuan")),'goal_type',{maintain:(tr("Menjaga berat badan")),lose:(tr("Menurunkan berat badan")),gain:(tr("Menaikkan berat badan"))},b.goal_type)}${select((tr("Distribusi makronutrien")),'macro_mode',{general:(tr("Umum · AMDR")),active:(tr("Aktif / olahraga"))},b.macro_mode)}<p class="fine">${tr("Perubahan berlaku mulai hari ini (WIB). Target pada hari sebelumnya tetap tersimpan.")}</p><p class="error" role="alert"></p><button class="btn" type="submit">${tr("Simpan dan hitung target")}</button></form><div id="reminder-settings"></div><button class="ghost profile-logout" id="logout">${tr("Keluar")}</button></div>`;
  const reminderBox=$('#reminder-settings');
  reminderSettings(reminderBox).catch(e=>{if(reminderBox.isConnected)reminderBox.textContent=e.message});
- $('#logout').onclick=async()=>{if(!confirmAction('Keluar dari akun VibeFuel di perangkat ini?','Sign out of VibeFuel on this device?'))return;try{await api('/auth/logout','POST');setSession(null);close();location.hash='hari';authScreen()}catch(e){notice(e.message)}};
+ $('#logout').onclick=async()=>{if(!await confirmAction('Keluar dari akun VibeFuel di perangkat ini?','Sign out of VibeFuel on this device?','Keluar akun','Sign out'))return;try{await api('/auth/logout','POST');setSession(null);close();location.hash='hari';authScreen()}catch(e){notice(e.message)}};
  attachCalendar($('[name=birth_date]'),(tr("Tanggal lahir")),u.birth_date);
- submit(root.querySelector('form'),async d=>{d.weight_kg=+d.weight_kg;d.height_cm=+d.height_cm;if(!confirmAction('Simpan profil dan perbarui target harian?','Save your profile and update your daily targets?'))return;await api('/profile','PUT',d);day=today();location.hash='hari';await render();notice((tr("Target harian sudah diperbarui.")))});
+ submit(root.querySelector('form'),async d=>{d.weight_kg=+d.weight_kg;d.height_cm=+d.height_cm;if(!await confirmAction('Simpan profil dan perbarui target harian?','Save your profile and update your daily targets?','Simpan','Save'))return;await api('/profile','PUT',d);day=today();location.hash='hari';await render();notice((tr("Target harian sudah diperbarui.")))});
 }
 function weekChart(rows){
  const map=Object.fromEntries(rows.map(r=>[r.logged_date,r.calories]));const bars=[];
@@ -147,7 +147,7 @@ function dash(data){
  if(!list.length)return openLog(day,k,render);
  modal(meals[k],`<ul class="list">${list.map(m=>`<li><div class="rowline"><b>${fmt(m.total_calories)} ${tr("kkal")}</b><button class="link" data-del="${esc(m.id)}">${tr("Hapus")}</button></div>${m.items.map(i=>`<small>${esc(i.item_name)} · ${fmt(i.weight_g,1)} g · ${fmt(i.calories,1)} ${tr("kkal")} · ${esc(sources[i.data_source_label])}</small><small class="nutrients">${esc(nutrientText(i))}</small>`).join('<br>')}</li>`).join('')}</ul><button class="btn" id="more">＋ ${tr("Tambah makanan")}</button>`);
  $('#more').onclick=()=>openLog(day,k,render);
- $('#modal-body').querySelectorAll('[data-del]').forEach(del=>del.onclick=async()=>{if(!window.confirm((tr("Hapus catatan makan ini?"))))return;try{await api('/meals/'+del.dataset.del,'DELETE');close();await render()}catch(e){notice(e.message)}});
+ $('#modal-body').querySelectorAll('[data-del]').forEach(del=>del.onclick=async()=>{if(!await confirmAction("Hapus catatan makan ini?","Delete this meal?","Hapus","Delete"))return;try{await api('/meals/'+del.dataset.del,'DELETE');close();await render()}catch(e){notice(e.message)}});
  });
 }
 function science(refs,target){

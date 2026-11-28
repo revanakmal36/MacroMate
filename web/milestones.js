@@ -36,7 +36,7 @@ export function showProgress(box,data,account){
   button.onclick=async()=>{
    button.disabled=true;
    try{
-    if(enabled()){if(!confirmAction('Matikan notifikasi pencapaian?','Turn off achievement notifications?'))return;localStorage.removeItem(key);}
+    if(enabled()){if(!await confirmAction('Matikan notifikasi pencapaian?','Turn off achievement notifications?','Matikan','Turn off'))return;localStorage.removeItem(key);}
     else if(native?await askDevice():await Notification.requestPermission()==='granted')localStorage.setItem(key,'yes');
     else status.textContent=words('Izin notifikasi belum diberikan.','Notification permission was not granted.');
     label();notify();

@@ -225,3 +225,12 @@ input.date-control[readonly]{cursor:pointer;background:#fffdf7}
 @media(max-width:640px){.recipe-grid{grid-template-columns:1fr}#intake-reminder{margin:10px 12px;align-items:flex-start}#intake-reminder .link{max-width:85px}.scan-facts dt{font-size:.68rem}.scan-panel{padding:12px}}
 .extra-ingredients{border-block:1px solid var(--line);margin:12px 0;padding:9px 0}.extra-ingredients summary{cursor:pointer;font-weight:700;color:var(--ink)}
 .scan-card{position:relative}.scan-frame:not([hidden])+.scan-panel .scan-facts div:first-child{position:absolute;top:12px;right:12px;display:grid;justify-items:end;padding:7px 12px;background:#183324ed;box-shadow:0 2px 8px #0003;border:1px solid #ffffff55}
+
+/* VibeFuel confirmation and menu fields */
+dialog.vf-confirm{width:min(25rem,calc(100% - 2.5rem));max-height:85dvh;padding:1.5rem;border:1px solid var(--line);border-radius:24px;background:var(--card);color:var(--ink);box-shadow:0 20px 65px #18332438}
+dialog.vf-confirm::backdrop{background:rgba(23,51,39,.52)}
+.vf-confirm h2{margin:0 0 1.4rem;font-size:clamp(1.5rem,5vw,1.85rem);line-height:1.18;text-wrap:balance}
+.vf-confirm-actions{display:flex;gap:.65rem;flex-wrap:wrap}
+.vf-confirm-actions button{flex:1 1 6rem;min-height:44px}
+#manual-menu textarea{font:inherit;color:inherit;width:100%;min-height:5rem;padding:10px 13px;background:#fffef9;border:1px solid #c3cdbf;border-radius:11px;resize:vertical}
+#manual-menu textarea:focus-visible{outline:3px solid #648029;outline-offset:3px}

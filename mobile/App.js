@@ -1,5 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {Alert,BackHandler,Linking,Platform,StatusBar,StyleSheet,Text,TouchableOpacity,View} from 'react-native';
+import ExitDialog from './ExitDialog';
+import {BackHandler,Linking,Platform,StatusBar,StyleSheet,Text,TouchableOpacity,View} from 'react-native';
 import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
 import {WebView} from 'react-native-webview';
 import * as Picker from 'expo-image-picker';
@@ -30,17 +31,13 @@ function Journal(){
  const reminderQueue=useRef(Promise.resolve());
  const [language,setLanguage]=useState('id');
  const [attempt,setAttempt]=useState(0),[error,setError]=useState('');
+ const [exitVisible,setExitVisible]=useState(false);
+ function dismissExit(){exitPrompt.current=false;setExitVisible(false)}
  function finishBack(){
   if(canBack.current && web.current){web.current.goBack();return}
   if(exitPrompt.current)return;
   exitPrompt.current=true;
-  const reset=()=>{exitPrompt.current=false};
-  const en=language==='en';
-  Alert.alert(en?'Leave VibeFuel?':'Keluar dari VibeFuel?',
-   en?'Leave the app now? Unsaved edits may be lost.':'Tutup aplikasi sekarang? Isian yang belum disimpan bisa hilang.',[
-    {text:en?'Cancel':'Batal',style:'cancel',onPress:reset},
-    {text:en?'Exit':'Keluar',onPress:()=>{reset();BackHandler.exitApp()}}
-   ],{cancelable:true,onDismiss:reset});
+  setExitVisible(true);
  }
  useEffect(()=>{
   if(Platform.OS!=='android')return;
@@ -130,6 +127,7 @@ function Journal(){
  }
  const offline=!origin||error;
  return h(SafeAreaView,{style:style.fill},
+   h(ExitDialog,{visible:exitVisible,english:language==='en',onCancel:dismissExit,onExit:()=>{dismissExit();BackHandler.exitApp()}}),
    h(StatusBar,{barStyle:'dark-content',backgroundColor:'#f8f8f1'}),
    offline?h(View,{style:style.center},h(Text,{style:style.title},'VibeFuel'),
      h(Text,{style:style.body},language==='en'?(origin?'Cannot reach the journal server. Check your connection and try again.':'Set EXPO_PUBLIC_SERVER_URL to your VibeFuel server and reopen the app.'):origin?'Server jurnal belum terjangkau. Periksa koneksi lalu coba lagi.':'Atur EXPO_PUBLIC_SERVER_URL ke alamat server VibeFuel, lalu buka ulang aplikasi.'),

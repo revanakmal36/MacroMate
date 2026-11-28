@@ -39,7 +39,7 @@ export function plannerScreen(root,profile,onSave){
   event.preventDefault();const button=personal.querySelector('button');if(button.disabled)return;
   button.disabled=true;
   try{
-   if(!confirmAction('Tambahkan menu ini ke Menu Saya?','Add this menu to My menus?'))return;
+   if(!await confirmAction('Tambahkan menu ini ke Menu Saya?','Add this menu to My menus?','Tambahkan','Add'))return;
    await initial;
    const menu=await api('/menu/personal','POST',Object.fromEntries(new FormData(personal)));
    displayMenus([menu]);personal.reset();status.textContent=words('Menu tersimpan.','Menu saved.');

@@ -49,7 +49,7 @@ export async function weightCard(box){
  }
  form.onsubmit=async e=>{
   e.preventDefault();const button=form.querySelector('button');button.disabled=true;
-  try{if(!confirmAction('Simpan hasil timbang dan target berat badan?','Save this weigh-in and weight goal?'))return;await api('/weight','PUT',{day:form.elements.day.value,kg:Number(form.elements.kg.value),target:Number(form.elements.target.value)});await draw();box.querySelector('details').open=false}
+  try{if(!await confirmAction('Simpan hasil timbang dan target berat badan?','Save this weigh-in and weight goal?','Simpan','Save'))return;await api('/weight','PUT',{day:form.elements.day.value,kg:Number(form.elements.kg.value),target:Number(form.elements.target.value)});await draw();box.querySelector('details').open=false}
   catch(err){status.textContent=err.message}finally{button.disabled=false}
  };
  try{await draw()}catch(err){status.textContent=err.message}

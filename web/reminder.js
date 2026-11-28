@@ -36,7 +36,7 @@ export async function refreshReminder(){
   el.dataset.content=html;el.innerHTML=html;el.hidden=false;
   el.querySelector('button').onclick=async ev=>{
    ev.target.disabled=true;
-   try{if(!confirmAction('Tutup pengingat untuk hari ini?','Dismiss the reminder for today?')){ev.target.disabled=false;return}await api('/reminders/dismiss','POST');await refreshReminder()}catch(err){ev.target.disabled=false;el.querySelector('p').textContent=err.message}
+   try{if(!await confirmAction('Tutup pengingat untuk hari ini?','Dismiss the reminder for today?','Tutup','Dismiss')){ev.target.disabled=false;return}await api('/reminders/dismiss','POST');await refreshReminder()}catch(err){ev.target.disabled=false;el.querySelector('p').textContent=err.message}
   };
  }catch{if(run===generation)clear()}
 }
@@ -53,7 +53,7 @@ export async function reminderSettings(container){
   e.preventDefault();const b=form.querySelector('button');b.disabled=true;
   const wanted=Boolean(form.enabled.checked&&form.elements.namedItem('device')?.checked);
   try{
-   if(!confirmAction('Simpan pengaturan pengingat ini?','Save these reminder settings?'))return;
+   if(!await confirmAction('Simpan pengaturan pengingat ini?','Save these reminder settings?','Simpan','Save'))return;
    const device=form.elements.namedItem('device');
    let granted=device?.checked;
    if(granted&&form.enabled.checked&&localStorage.getItem(prefKey(owner))!=='yes')granted=await askDevice();
