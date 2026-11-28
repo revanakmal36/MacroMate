@@ -20,6 +20,8 @@ async def lifespan(app):
 app=FastAPI(title="MacroMate • API jurnal gizi",version="1.0.0",lifespan=lifespan)
 api=APIRouter(prefix="/api/v1")
 api.include_router(auth.router)
+from .chat import router as chat_router
+api.include_router(chat_router)
 user_dep=Depends(auth.current)
 
 

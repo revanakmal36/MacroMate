@@ -79,7 +79,10 @@ function Journal(){
   try{const u=new URL(req.url);if(u.origin===origin)return true;
    const recipeLink=(u.origin==='https://www.google.com' && u.pathname==='/search') ||
     (u.origin==='https://www.youtube.com' && ['/results','/watch'].includes(u.pathname));
-   if(recipeLink || u.origin==='https://doi.org')Linking.openURL(u.href).catch(()=>{});
+   const healthSource = (u.origin==='https://www.who.int' && u.pathname==='/news-room/fact-sheets/detail/healthy-diet') ||
+    (u.origin==='https://www.nhs.uk' && u.pathname==='/conditions/malnutrition/') ||
+    (u.origin==='https://pubmed.ncbi.nlm.nih.gov' && /^\/\d+\/$/.test(u.pathname));
+   if(recipeLink || healthSource || u.origin==='https://doi.org')Linking.openURL(u.href).catch(()=>{});
   }catch{}
   return false;
  }
