@@ -1,4 +1,4 @@
-import './tanya-gizi.js';
+import {setChatAvailable} from './tanya-gizi.js?v=login-1';
 import {showProgress} from './milestones.js';
 import {tr,lang,locale,setLanguage} from './language.js?v=menu-2';
 import {$,esc,fmt,nutrientText,today,meals,sources,field,select,session,setSession,api,modal,close,notice,submit,dateText} from './core.js?v=menu-2';
@@ -50,6 +50,7 @@ languageMenu.onclick=async e=>{
 };
 updateHeader();
 function authScreen(register=false){
+ setChatAvailable(false);
  $('[name=birth_date]')?._flatpickr?.destroy();
  refreshReminder();$('#nav').innerHTML='';$('#account').innerHTML='';
  root.innerHTML=`<section class="welcome"><div class="authbox"><p class="eyebrow">${tr("Jurnal pribadi")}</p><h1>${register?(tr("Mulai jurnal <em>gizimu.</em>")):(tr("Kembali ke <em>jurnalmu.</em>"))}</h1><p class="sub">${register?(tr("Buat akun untuk menyimpan target dan menyinkronkan catatan di perangkatmu.")):(tr("Masuk untuk melihat asupan, target harian, dan catatan makanmu."))}</p><form>${field('Email','email','email','autocomplete="email" maxlength="254" placeholder="nama@contoh.id"')}${field((tr("Kata sandi")),'password','password',`minlength="8" maxlength="128" autocomplete="${register?'new-password':'current-password'}" placeholder="${tr("Minimal 8 karakter")}"`)}${register?`<div class="pair">${field((tr("Tanggal lahir")),'birth_date','date',`max="${today()}"`)}${select((tr("Jenis kelamin")),'gender',{male:(tr("Laki-laki")),female:(tr("Perempuan"))})}</div><label class="check"><input name="disclaimer" type="checkbox" required><span>${tr("Saya memahami hasil ini merupakan estimasi untuk dewasa sehat usia 18–60 tahun. Untuk kebutuhan medis, saya akan berkonsultasi dengan dokter atau ahli gizi.")}</span></label>`:''}<p class="error" role="alert"></p><button class="btn full" type="submit">${register?(tr("Buat akun")):(tr("Masuk"))} <span aria-hidden="true">→</span></button></form><p class="sub center" style="margin:16px 0">${register?(tr("Sudah punya akun?")):(tr("Baru di VibeFuel?"))} <button class="link" id="switch">${register?(tr("Masuk")):(tr("Buat akun"))}</button></p></div><aside class="poster" aria-label="${tr("Ilustrasi buah untuk jurnal makan")}"><p class="eyebrow">VibeFuel / ${tr("Jurnal")} gizi</p><div class="display">${tr("Isi piring,<br><em>hari demi hari.</em>")}</div><div class="poster-art" aria-hidden="true"><i class="fruit slice"></i><i class="fruit leaf"></i><i class="fruit half"></i></div><div class="poster-foot"><span>${tr("Catatan makan harian")}</span><span>${tr("Energi & makronutrien")}</span></div></aside></section>`;
@@ -58,6 +59,7 @@ function authScreen(register=false){
  submit(root.querySelector('form'),async data=>{if(register){if(!data.birth_date){$('[name=birth_date]')._flatpickr?.open();throw Error((tr("Pilih tanggal lahir terlebih dahulu.")))}data.disclaimer=true;}setSession(await api('/auth/'+(register?'register':'login'),'POST',data));await render()});
 }
 function nav(page){
+ setChatAvailable(true);
  $('#nav').innerHTML=Object.entries(routes).filter(([key])=>key!=='profil').map(([k,v])=>`<a href="#${k}" ${page===k?'class="active" aria-current="page"':''}>${v}</a>`).join('');
  $('#account').innerHTML=`<a class="round profile-icon" href="#profil" aria-label="${tr("Edit profil")}" title="${tr("Edit profil")}" ${page==='profil'?'aria-current="page"':''}><i aria-hidden="true"></i></a>`;
 

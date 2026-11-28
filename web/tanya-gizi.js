@@ -26,10 +26,21 @@ launch.style.cssText = 'position:fixed;bottom:calc(1rem + env(safe-area-inset-bo
 const refresh = () => { launch.textContent = words('Tanya gizi', 'Nutrition chat'); };
 refresh();
 new MutationObserver(refresh).observe(document.documentElement, {attributes:true, attributeFilter:['lang']});
-document.body.append(launch);
+let activeDialog;
+export function setChatAvailable(available) {
+  if (available && session()?.access_token) {
+    if (!launch.isConnected) document.body.append(launch);
+    return;
+  }
+  launch.remove();
+  activeDialog?.remove();
+  activeDialog = undefined;
+}
 
 launch.onclick = () => {
+  if (!launch.isConnected || !session()?.access_token || activeDialog?.open) return;
   const dialog = el('dialog');
+  activeDialog = dialog;
   dialog.className = 'nutrition-chat';
   const header = el('div');
   header.className = 'rowline';
@@ -65,7 +76,7 @@ launch.onclick = () => {
   status.setAttribute('role','status');
   dialog.append(note,log,form,status);
   document.body.append(dialog);
-  dialog.addEventListener('close', () => dialog.remove(), {once:true});
+  dialog.addEventListener('close', () => { dialog.remove(); if (activeDialog === dialog) activeDialog = undefined; }, {once:true});
   dialog.showModal();
   if (!session()) {
     form.hidden = true;
@@ -76,6 +87,10 @@ launch.onclick = () => {
   form.onsubmit = async event => {
     event.preventDefault();
     const question = input.value.trim();
+    if (!session()?.access_token) {
+      setChatAvailable(false);
+      return;
+    }
     if (!question || send.disabled) return;
     send.disabled = true;
     input.readOnly = true;
