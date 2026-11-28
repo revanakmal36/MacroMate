@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {BackHandler,Linking,Platform,StatusBar,StyleSheet,Text,TouchableOpacity,View} from 'react-native';
+import {Alert,BackHandler,Linking,Platform,StatusBar,StyleSheet,Text,TouchableOpacity,View} from 'react-native';
 import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
 import {WebView} from 'react-native-webview';
 import * as Picker from 'expo-image-picker';
@@ -25,22 +25,53 @@ const style=StyleSheet.create({
 });
 function Journal(){
  const web=useRef(null),inCamera=useRef(false),canBack=useRef(false);
+ const backPending=useRef(0),backSequence=useRef(0),exitPrompt=useRef(false),backTimer=useRef(null);
  const handleVoice=useVoice(web);
  const reminderQueue=useRef(Promise.resolve());
  const [language,setLanguage]=useState('id');
  const [attempt,setAttempt]=useState(0),[error,setError]=useState('');
+ function finishBack(){
+  if(canBack.current && web.current){web.current.goBack();return}
+  if(exitPrompt.current)return;
+  exitPrompt.current=true;
+  const reset=()=>{exitPrompt.current=false};
+  const en=language==='en';
+  Alert.alert(en?'Leave VibeFuel?':'Keluar dari VibeFuel?',
+   en?'Leave the app now? Unsaved edits may be lost.':'Tutup aplikasi sekarang? Isian yang belum disimpan bisa hilang.',[
+    {text:en?'Cancel':'Batal',style:'cancel',onPress:reset},
+    {text:en?'Exit':'Keluar',onPress:()=>{reset();BackHandler.exitApp()}}
+   ],{cancelable:true,onDismiss:reset});
+ }
  useEffect(()=>{
   if(Platform.OS!=='android')return;
   const sub=BackHandler.addEventListener('hardwareBackPress',()=>{
-    if(canBack.current&&web.current){web.current.goBack();return true}return false;
-  });return ()=>sub.remove();
- },[]);
+    if(exitPrompt.current||backPending.current)return true;
+    if(!web.current||error){finishBack();return true}
+    const request=++backSequence.current;
+    backPending.current=request;
+    backTimer.current=setTimeout(()=>{if(backPending.current===request){backPending.current=0;finishBack()}},1500);
+    web.current.injectJavaScript(`(function(){
+      window.ReactNativeWebView.postMessage(JSON.stringify({action:'back-start',request:${request}}));
+      var handled=window.vibeFuelCloseDialog ? window.vibeFuelCloseDialog() : false;
+      window.ReactNativeWebView.postMessage(JSON.stringify({action:'back-result',request:${request},handled:handled}));
+    })();true;`);
+    return true;
+  });return ()=>{sub.remove();clearTimeout(backTimer.current);backPending.current=0};
+ },[language,error]);
  function publish(detail){
   web.current?.injectJavaScript('window.dispatchEvent(new CustomEvent("rasa-camera",{detail:'+JSON.stringify(detail)+'}));true;');
  }
  async function message({nativeEvent}){
   let msg;
   try{if(new URL(nativeEvent.url).origin!==origin)return;msg=JSON.parse(nativeEvent.data)}catch{return}
+  if(msg.action==='back-start' && msg.request===backPending.current){clearTimeout(backTimer.current);return}
+  if(msg.action==='back-result'){
+   if(msg.request!==backPending.current)return;
+   clearTimeout(backTimer.current);
+   if(!msg.handled)finishBack();
+   backPending.current=0;
+   return;
+  }
   if(msg.action==='language'&&['id','en'].includes(msg.language)){setLanguage(msg.language);return}
   if(msg.action==='calorie-milestone'){
    try{

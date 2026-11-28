@@ -1,3 +1,4 @@
+import {confirmAction} from './confirm-actions.js';
 import {today} from './core.js?v=menu-2';
 import {words} from './voice.js?v=menu-2';
 import {askDevice} from './reminder.js?v=menu-2';
@@ -35,7 +36,7 @@ export function showProgress(box,data,account){
   button.onclick=async()=>{
    button.disabled=true;
    try{
-    if(enabled())localStorage.removeItem(key);
+    if(enabled()){if(!confirmAction('Matikan notifikasi pencapaian?','Turn off achievement notifications?'))return;localStorage.removeItem(key);}
     else if(native?await askDevice():await Notification.requestPermission()==='granted')localStorage.setItem(key,'yes');
     else status.textContent=words('Izin notifikasi belum diberikan.','Notification permission was not granted.');
     label();notify();

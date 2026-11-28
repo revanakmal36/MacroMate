@@ -1,3 +1,4 @@
+import {confirmAction, discardInput} from './confirm-actions.js';
 import {tr,lang,locale} from './language.js?v=menu-2';
 import {$,esc,fmt,nutrientText,select,field,meals,sources,api,modal,close,notice,submit} from './core.js?v=menu-2';
 import {words,bindVoice,choiceNumber} from './voice.js?v=menu-2';
@@ -34,7 +35,7 @@ function wireBasket(){
   editor.refQuery=editor.replacing.reference_query||key;
   show();$('#query').focus();
  });
- box.querySelectorAll('[data-remove]').forEach(b=>b.onclick=()=>{editor.rows.splice(+b.dataset.remove,1);wireBasket()});
+ box.querySelectorAll('[data-remove]').forEach(b=>b.onclick=()=>{if(!confirmAction('Hapus bahan ini dari catatan makan?','Remove this ingredient from the meal?'))return;editor.rows.splice(+b.dataset.remove,1);wireBasket()});
  box.querySelectorAll('[data-gr]').forEach(el=>el.oninput=()=>{const i=+el.dataset.gr,r=editor.rows[i];r.grams=Number(el.value)*approximate[r.unit];if(!editor.draft||r.food_id){box.querySelector(`[data-energy="${i}"]`).textContent=fmt(r.grams*r.per_100g.calories/100,1);box.querySelector(`[data-nutrients="${i}"]`).textContent=nutrientText(r.per_100g,r.grams);}box.querySelector(`[data-grams="${i}"]`).textContent=weightHint(r);updateSummary(editor)});
  box.querySelectorAll('[data-unit]').forEach(el=>el.onchange=()=>{const row=editor.rows[+el.dataset.unit];row.unit=el.value;wireBasket()});
  box.querySelectorAll('[data-include]').forEach(el=>el.onchange=()=>{editor.rows[+el.dataset.include].checked=el.checked;$('#saveerr').textContent='';updateSummary(editor)});
@@ -44,7 +45,7 @@ function addFood(food){
  const previous=editor.replacing;
  const row={item_name:food.name,food_id:food.id,data_source_label:food.source,grams:editor.spokenGrams??previous?.grams??100,unit:food.id==='171287'?'butir':'g',checked:true,per_100g:food};
  editor.spokenGrams=null;
- if(previous){editor.rows[editor.rows.indexOf(previous)]=row;editor.replacing=null;editor.query='';show();return}
+ if(previous){if(!confirmAction('Ganti bahan yang dipilih?','Replace the selected ingredient?'))return;editor.rows[editor.rows.indexOf(previous)]=row;editor.replacing=null;editor.query='';show();return}
  editor.rows.push(row);
  wireBasket();
 }
@@ -106,8 +107,8 @@ async function voiceFood(e,speech){
 }
 function customForm(){
  modal((tr("Makanan pribadi")),`<p class="sub">${tr("Salin nilai gizi per <strong>100 gram</strong> dari label atau resepmu.")}</p><form>${field((tr("Nama makanan")),'name','text','maxlength="100"')}${field((tr("Energi")+" ("+tr("kkal")+")"),'calories','number','step="any" min="0" max="1000"')}<div class="pair">${field((tr("Karbohidrat")+" (g)"),'carbs_g','number','step="any" min="0" max="100"')}${field('Protein (g)','protein_g','number','step="any" min="0" max="100"')}</div>${field((tr("Lemak")+" (g)"),'fat_g','number','step="any" min="0" max="100"')}<label class="field">${tr("Serat (g, opsional)")}<input name="fiber_g" type="number" step="any" min="0" max="100" placeholder="${tr("Kosongkan jika tidak tercantum")}"></label><p class="error" role="alert"></p><div class="actions"><button class="btn" type="submit">${tr("Simpan makanan")}</button><button class="ghost" type="button" id="back">${tr("Kembali")}</button></div></form>`);
- $('#back').onclick=show;
- submit($('#modal-body form'),async d=>{for(const k of ['calories','carbs_g','protein_g','fat_g'])d[k]=Number(d[k]);d.fiber_g=d.fiber_g===''?null:Number(d.fiber_g);const f=await api('/foods/custom','POST',d);show();addFood(f)});
+ $('#back').onclick=()=>{const filled=[...$('#modal-body form').querySelectorAll('input')].some(i=>i.value);if(!filled||discardInput())show()};
+ submit($('#modal-body form'),async d=>{for(const k of ['calories','carbs_g','protein_g','fat_g'])d[k]=Number(d[k]);d.fiber_g=d.fiber_g===''?null:Number(d.fiber_g);if(!confirmAction('Simpan makanan ini ke katalog pribadi?','Save this food to your personal catalog?'))return;const f=await api('/foods/custom','POST',d);show();addFood(f)});
 }
 async function compress(blob){
  let url,bitmap;
@@ -187,6 +188,6 @@ function show(){
  if(d&&rows.some(r=>!r.food_id)){err.textContent=(tr("Gunakan Ganti bahan untuk mencocokkan bahan yang dipilih, atau hapus bahan tersebut."));return}
  if(rows.some(r=>!Number.isFinite(r.grams)||r.grams<=0||r.grams>3000)){err.textContent=(tr("Periksa porsi. Berat per item harus lebih dari 0 dan maksimal 3.000 gram."));return}
  btn.disabled=true;
- try{await api(d?`/meals/${d.id}/confirm`:'/meals/manual',d?'PUT':'POST',{request_id:e.request_id,meal_type:e.type,logged_date:e.day,items:rows.map(r=>({food_id:r.food_id||null,candidate:r.candidate??null,cooking_method:r.cooking_method||'',weight_g:r.grams}))});
+ try{if(!confirmAction('Simpan catatan makan ini ke jurnal?','Save this meal to your journal?'))return;await api(d?`/meals/${d.id}/confirm`:'/meals/manual',d?'PUT':'POST',{request_id:e.request_id,meal_type:e.type,logged_date:e.day,items:rows.map(r=>({food_id:r.food_id||null,candidate:r.candidate??null,cooking_method:r.cooking_method||'',weight_g:r.grams}))});
  close();await e.done();notice((tr("Catatan makan tersimpan.")))}catch(ex){err.textContent=ex.message}finally{btn.disabled=false}};
 }

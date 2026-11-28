@@ -1,3 +1,4 @@
+import {confirmAction} from './confirm-actions.js';
 import {lang,tr} from './language.js?v=menu-2';
 import {api,esc,fmt,meals,nutrientText,select,today} from './core.js?v=menu-2';
 import {bindVoice,choiceNumber,words} from './voice.js?v=menu-2';
@@ -38,6 +39,7 @@ export function plannerScreen(root,profile,onSave){
   event.preventDefault();const button=personal.querySelector('button');if(button.disabled)return;
   button.disabled=true;
   try{
+   if(!confirmAction('Tambahkan menu ini ke Menu Saya?','Add this menu to My menus?'))return;
    await initial;
    const menu=await api('/menu/personal','POST',Object.fromEntries(new FormData(personal)));
    displayMenus([menu]);personal.reset();status.textContent=words('Menu tersimpan.','Menu saved.');

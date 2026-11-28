@@ -1,3 +1,4 @@
+import {confirmAction, discardInput} from './confirm-actions.js';
 import {setChatAvailable} from './tanya-gizi.js?v=login-1';
 import {showProgress} from './milestones.js';
 import {tr,lang,locale,setLanguage} from './language.js?v=menu-2';
@@ -8,7 +9,16 @@ import {refreshReminder,reminderSettings} from './reminder.js?v=menu-2';
 let day=today(),profile,serial=0,lastDashboard='';
 const routes={get hari(){return tr("Jurnal")},get menu(){return tr("Menu")},get profil(){return tr("Profil")},get sains(){return tr("Dasar ilmiah")}};
 const root=$('#app');
-$('#close').onclick=close;
+function allowClose(){
+ const modal=$('#modal');
+ return !(modal.dataset.edited || modal.querySelector('#basket .basketrow, #preview:not([hidden])')) || discardInput();
+}
+$('#close').onclick=()=>{if(allowClose())close()};
+$('#modal').addEventListener('cancel',event=>{if(!allowClose())event.preventDefault()});
+$('#modal').addEventListener('input',event=>{
+ if(event.target.matches('textarea, select, input:not(#query)'))$('#modal').dataset.edited='1';
+});
+$('#modal').addEventListener('close',()=>{delete $('#modal').dataset.edited});
 const languageButton=$('#language'), languageMenu=$('#language-options');
 function showLanguages(open){
  languageButton.setAttribute('aria-expanded',String(open));
@@ -69,9 +79,9 @@ function profileScreen(){
  root.innerHTML=`<div class="box"><p class="eyebrow">${tr("Data pribadi")}</p><h1>${b.id?(tr("Profil dan target")):(tr("Hitung target awal"))}</h1><p class="sub">${esc(u.email)} · ${tr("Lahir")} ${esc(u.birth_date)}</p><form class="card">${field((tr("Nama tampilan")),'display_name','text',`maxlength="100" autocomplete="name" value="${esc(u.display_name||'')}"`).replace(' required','')}<div class="pair">${field((tr("Tanggal lahir")),'birth_date','date',`value="${esc(u.birth_date)}" max="${today()}"`)}${select((tr("Jenis kelamin")),'gender',{male:(tr("Laki-laki")),female:(tr("Perempuan"))},u.gender)}</div><div class="pair">${field((tr("Berat badan (kg)")),'weight_kg','number',`min="25" max="300" step="0.1" value="${b.weight_kg??''}"`)}${field((tr("Tinggi badan (cm)")),'height_cm','number',`min="100" max="250" step="0.1" value="${b.height_cm??''}"`)}</div>${select((tr("Aktivitas harian")),'activity_level',{sedentary:(tr("Sedenter · banyak duduk")),light:(tr("Ringan")),moderate:(tr("Sedang")),heavy:(tr("Berat")),very_heavy:(tr("Sangat berat"))},b.activity_level)}${select((tr("Tujuan")),'goal_type',{maintain:(tr("Menjaga berat badan")),lose:(tr("Menurunkan berat badan")),gain:(tr("Menaikkan berat badan"))},b.goal_type)}${select((tr("Distribusi makronutrien")),'macro_mode',{general:(tr("Umum · AMDR")),active:(tr("Aktif / olahraga"))},b.macro_mode)}<p class="fine">${tr("Perubahan berlaku mulai hari ini (WIB). Target pada hari sebelumnya tetap tersimpan.")}</p><p class="error" role="alert"></p><button class="btn" type="submit">${tr("Simpan dan hitung target")}</button></form><div id="reminder-settings"></div><button class="ghost profile-logout" id="logout">${tr("Keluar")}</button></div>`;
  const reminderBox=$('#reminder-settings');
  reminderSettings(reminderBox).catch(e=>{if(reminderBox.isConnected)reminderBox.textContent=e.message});
- $('#logout').onclick=async()=>{try{await api('/auth/logout','POST');setSession(null);close();location.hash='hari';authScreen()}catch(e){notice(e.message)}};
+ $('#logout').onclick=async()=>{if(!confirmAction('Keluar dari akun VibeFuel di perangkat ini?','Sign out of VibeFuel on this device?'))return;try{await api('/auth/logout','POST');setSession(null);close();location.hash='hari';authScreen()}catch(e){notice(e.message)}};
  attachCalendar($('[name=birth_date]'),(tr("Tanggal lahir")),u.birth_date);
- submit(root.querySelector('form'),async d=>{d.weight_kg=+d.weight_kg;d.height_cm=+d.height_cm;await api('/profile','PUT',d);day=today();location.hash='hari';await render();notice((tr("Target harian sudah diperbarui.")))});
+ submit(root.querySelector('form'),async d=>{d.weight_kg=+d.weight_kg;d.height_cm=+d.height_cm;if(!confirmAction('Simpan profil dan perbarui target harian?','Save your profile and update your daily targets?'))return;await api('/profile','PUT',d);day=today();location.hash='hari';await render();notice((tr("Target harian sudah diperbarui.")))});
 }
 function weekChart(rows){
  const map=Object.fromEntries(rows.map(r=>[r.logged_date,r.calories]));const bars=[];
