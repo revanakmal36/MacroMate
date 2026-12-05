@@ -1,4 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
+import ExitDialog from './ExitDialog';
 import {AppState, BackHandler, Linking, Platform, StatusBar, StyleSheet, Text, TouchableOpacity, View} from 'react-native';
 import {SafeAreaProvider, SafeAreaView} from 'react-native-safe-area-context';
 import {WebView} from 'react-native-webview';
@@ -28,25 +29,41 @@ const style = StyleSheet.create({
 
 function Journal() {
   const web = useRef(null), inCamera = useRef(false), canBack = useRef(false);
+  const backPending = useRef(0), backSequence = useRef(0), exitPrompt = useRef(false), backTimer = useRef(null);
   const handleVoice = useVoice(web);
   const reminderQueue = useRef(Promise.resolve());
   const [language, setLanguage] = useState('id');
   const [theme, setTheme] = useState('light');
   const [attempt, setAttempt] = useState(0), [error, setError] = useState('');
+  const [exitVisible, setExitVisible] = useState(false);
+
+  function dismissExit() { exitPrompt.current = false; setExitVisible(false); }
+  function finishBack() {
+    if (canBack.current && web.current) { web.current.goBack(); return; }
+    if (exitPrompt.current) return;
+    exitPrompt.current = true;
+    setExitVisible(true);
+  }
 
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (canBack.current && web.current) {
-        web.current.goBack();
-        return true;
-      }
-      return false;
+      if (exitPrompt.current || backPending.current) return true;
+      if (!web.current || error) { finishBack(); return true; }
+      const request = ++backSequence.current;
+      backPending.current = request;
+      backTimer.current = setTimeout(() => { if (backPending.current === request) { backPending.current = 0; finishBack(); } }, 1500);
+      web.current.injectJavaScript(`(function(){
+        window.ReactNativeWebView.postMessage(JSON.stringify({action:'back-start',request:${request}}));
+        var handled=window.vibeFuelCloseDialog ? window.vibeFuelCloseDialog() : false;
+        window.ReactNativeWebView.postMessage(JSON.stringify({action:'back-result',request:${request},handled:handled}));
+      })();true;`);
+      return true;
     });
-    return () => sub.remove();
-  }, []);
+    return () => { sub.remove(); clearTimeout(backTimer.current); backPending.current = 0; };
+  }, [language, error]);
 
-  // Refresh dashboard cleanly when app returns to foreground (saves battery vs rapid polling).
+  // Refresh journal cleanly when user returns to the app from background.
   useEffect(() => {
     let prev = AppState.currentState;
     const sub = AppState.addEventListener('change', next => {
@@ -67,24 +84,34 @@ function Journal() {
     try {
       if (new URL(nativeEvent.url).origin !== origin) return;
       msg = JSON.parse(nativeEvent.data);
-    } catch {
+    } catch { return; }
+    if (msg.action === 'back-start' && msg.request === backPending.current) { clearTimeout(backTimer.current); return; }
+    if (msg.action === 'back-result') {
+      if (msg.request !== backPending.current) return;
+      clearTimeout(backTimer.current);
+      if (!msg.handled) finishBack();
+      backPending.current = 0;
       return;
     }
-    if (msg.action === 'language' && ['id', 'en'].includes(msg.language)) {
-      setLanguage(msg.language);
-      return;
-    }
-    if (msg.action === 'theme' && ['light', 'dark'].includes(msg.theme)) {
-      setTheme(msg.theme);
+    if (msg.action === 'language' && ['id', 'en'].includes(msg.language)) { setLanguage(msg.language); return; }
+    if (msg.action === 'theme' && ['light', 'dark'].includes(msg.theme)) { setTheme(msg.theme); return; }
+    if (msg.action === 'calorie-milestone') {
+      try {
+        const notifications = require('expo-notifications');
+        if (!(await notifications.getPermissionsAsync()).granted) return;
+        notifications.setNotificationHandler({
+          handleNotification: async () => ({
+            shouldShowBanner: true, shouldShowList: true, shouldShowAlert: true, shouldPlaySound: false, shouldSetBadge: false,
+          }),
+        });
+        await notifications.scheduleNotificationAsync({content: {title: 'VibeFuel', body: String(msg.text).slice(0, 180)}, trigger: null});
+      } catch {}
       return;
     }
     if (msg.action === 'reminder-permission' || msg.action === 'sync-reminder') {
       const run = async () => {
         const notifications = require('expo-notifications');
-        if (msg.action === 'sync-reminder') {
-          await syncScheduledReminder(notifications, msg);
-          return;
-        }
+        if (msg.action === 'sync-reminder') { await syncScheduledReminder(notifications, msg); return; }
         return await requestReminderPermission(notifications, Platform.OS, msg.language === 'en');
       };
       const result = reminderQueue.current.then(run);
@@ -96,10 +123,7 @@ function Journal() {
       }
       return;
     }
-    if (msg.action === 'voice' || msg.action === 'cancel-voice') {
-      await handleVoice(msg);
-      return;
-    }
+    if (msg.action === 'voice' || msg.action === 'cancel-voice') { await handleVoice(msg); return; }
     if (msg.action !== 'photo' || !['camera', 'gallery'].includes(msg.source) || inCamera.current) return;
     inCamera.current = true;
     try {
@@ -115,11 +139,8 @@ function Journal() {
       const actions = Math.max(img.width, img.height) > 800 ? [{resize: img.width >= img.height ? {width: 800} : {height: 800}}] : [];
       const small = await Manipulator.manipulateAsync(img.uri, actions, {compress: 0.8, format: Manipulator.SaveFormat.JPEG, base64: true});
       publish({base64: small.base64});
-    } catch {
-      publish({error: 'Foto gagal dibaca. Coba lagi atau pilih gambar lain.'});
-    } finally {
-      inCamera.current = false;
-    }
+    } catch { publish({error: 'Foto gagal dibaca. Coba lagi atau pilih gambar lain.'}); }
+    finally { inCamera.current = false; }
   }
 
   function navigate(req) {
@@ -138,30 +159,31 @@ function Journal() {
   }
 
   const dark = theme === 'dark';
-  const bg = dark ? '#121b17' : '#f8f8f1';
-  const fg = dark ? '#e6efe9' : '#233c30';
-  const sub = dark ? '#9bb0a4' : '#425948';
+  const bg = dark ? '#111815' : '#f8f8f1';
+  const fg = dark ? '#f2f6f3' : '#233c30';
+  const sub = dark ? '#c0d1c7' : '#425948';
   const offline = !origin || error;
 
   return h(
     SafeAreaView,
     {style: [style.fill, {backgroundColor: bg}]},
+    h(ExitDialog, {visible: exitVisible, english: language === 'en', onCancel: dismissExit, onExit: () => { dismissExit(); BackHandler.exitApp(); }}),
     h(StatusBar, {barStyle: dark ? 'light-content' : 'dark-content', backgroundColor: bg}),
     offline
       ? h(
           View,
           {style: style.center},
-          h(Text, {style: [style.title, {color: fg}]}, 'MacroMate'),
+          h(Text, {style: [style.title, {color: fg}]}, 'VibeFuel'),
           h(
             Text,
             {style: [style.body, {color: sub}]},
             language === 'en'
               ? origin
                 ? 'Cannot reach the journal server. Check your connection and try again.'
-                : 'Set EXPO_PUBLIC_SERVER_URL to your MacroMate server and reopen the app.'
+                : 'Set EXPO_PUBLIC_SERVER_URL to your VibeFuel server and reopen the app.'
               : origin
                 ? 'Server jurnal belum terjangkau. Periksa koneksi lalu coba lagi.'
-                : 'Atur EXPO_PUBLIC_SERVER_URL ke alamat server MacroMate, lalu buka ulang aplikasi.'
+                : 'Atur EXPO_PUBLIC_SERVER_URL ke alamat server VibeFuel, lalu buka ulang aplikasi.'
           ),
           origin
             ? h(
@@ -184,6 +206,8 @@ function Journal() {
           allowFileAccess: false,
           allowFileAccessFromFileURLs: false,
           allowUniversalAccessFromFileURLs: false,
+          allowsInlineMediaPlayback: true,
+          mediaCapturePermissionGrantType: 'grantIfSameHostElsePrompt',
           pullToRefreshEnabled: true,
           onError: () => setError('offline'),
           style: [style.fill, {backgroundColor: bg}],
@@ -191,6 +215,4 @@ function Journal() {
   );
 }
 
-export default function App() {
-  return h(SafeAreaProvider, null, h(Journal));
-}
+export default function App() { return h(SafeAreaProvider, null, h(Journal)); }
