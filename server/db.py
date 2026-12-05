@@ -166,3 +166,5 @@ def init():
                   SELECT 1 FROM foods f WHERE f.id=meal_log_items.food_id
                   AND f.source=meal_log_items.data_source_label AND f.fiber_g IS NOT NULL)"""
         )
+        from .catalog import deduplicate_foods
+        deduplicate_foods(c)

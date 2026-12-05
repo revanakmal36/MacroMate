@@ -11,7 +11,7 @@ import httpx
 from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import Response
-from . import auth, vision, reference, local_names, recipes, workouts
+from . import auth, catalog, vision, reference, local_names, recipes, workouts
 from .db import HOSTED, close_pool, db, init, uid, ROOT
 from .models import (
     Biometrics,
@@ -377,7 +377,7 @@ async def lookup_barcode(code: str, user=user_dep):
         name=full_name,
         source="openfoodfacts",
         source_ref=clean,
-        created_by_user_id=user,
+        created_by_user_id=None,
         calories=_clamp(kcal, 1000.0),
         carbs_g=_clamp(nut.get("carbohydrates_100g"), 100.0),
         protein_g=_clamp(nut.get("proteins_100g"), 100.0),
@@ -409,22 +409,40 @@ def import_reference(fid: str, user=user_dep):
 
 @api.post("/foods/custom", status_code=201)
 def custom(body: Food, user=user_dep):
-    row = dict(
-        id=uid(),
-        name=body.name,
-        source="user_custom",
-        source_ref="Input pengguna",
-        created_by_user_id=user,
-        **{k: getattr(body, k) for k in NUTRIENTS},
-        fiber_g=body.fiber_g,
-    )
+    try:
+        catalog.validate_nutrition_plausibility(
+            body.calories, body.carbs_g, body.protein_g, body.fat_g, body.fiber_g
+        )
+    except ValueError as err:
+        raise HTTPException(422, str(err))
     with db(True) as c:
+        existing = catalog.find_existing_food(c, body.name)
+        if existing:
+            raise HTTPException(
+                409,
+                f"Makanan '{existing['name']}' sudah tersedia di katalog. Gunakan entri yang sudah ada.",
+            )
+        row = dict(
+            id=uid(),
+            name=body.name.strip(),
+            source="community_catalog",
+            source_ref="Kontribusi pengguna",
+            created_by_user_id=None,
+            **{k: getattr(body, k) for k in NUTRIENTS},
+            fiber_g=body.fiber_g,
+        )
         c.run(
             """INSERT INTO foods(id,name,source,source_ref,created_by_user_id,calories,carbs_g,protein_g,fat_g,fiber_g)
                VALUES(?,?,?,?,?,?,?,?,?,?)""",
             tuple(row.values()),
         )
     return row
+
+
+@api.post("/foods/deduplicate")
+def deduplicate_catalog(user=user_dep):
+    with db(True) as c:
+        return catalog.deduplicate_foods(c)
 
 
 def meal_header(c, mid, user):
