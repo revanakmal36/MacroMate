@@ -122,6 +122,19 @@ def current(data=Depends(claims)):
     return data["sub"]
 
 
+def optional_current(cred: HTTPAuthorizationCredentials | None = Depends(scheme)) -> str | None:
+    if not cred or not cred.credentials:
+        return None
+    try:
+        data = decode(cred.credentials, "access")
+    except HTTPException:
+        return None
+    with db() as c:
+        if not c.one("SELECT id FROM sessions WHERE id=? AND user_id=?", (data["sid"], data["sub"])):
+            return None
+    return data["sub"]
+
+
 def _parse_ts(val) -> datetime | None:
     if val is None:
         return None

@@ -226,47 +226,83 @@ input.date-control[readonly]{cursor:pointer;background:#fffdf7}
 .extra-ingredients{border-block:1px solid var(--line);margin:12px 0;padding:9px 0}.extra-ingredients summary{cursor:pointer;font-weight:700;color:var(--ink)}
 .scan-card{position:relative}.scan-frame:not([hidden])+.scan-panel .scan-facts div:first-child{position:absolute;top:12px;right:12px;display:grid;justify-items:end;padding:7px 12px;background:#183324ed;box-shadow:0 2px 8px #0003;border:1px solid #ffffff55}
 
-
-/* === Dark Mode & Fitur v2 === */
+/* === Dark Mode (WCAG AAA High-Contrast & Ramah Sensitivitas Warna) & Fitur v2 === */
 :root[data-theme="dark"]{
-  --ink:#e6efe9;
-  --ink2:#d9f0a3;
-  --muted:#9bb0a4;
-  --paper:#121b17;
-  --card:#1a2621;
-  --line:#2d3f37;
-  --lime:#4b6b28;
-  --orange:#d98a4a;
-  --rose:#a66c65;
+  --ink:#f2f6f3;
+  --ink2:#d8f3a2;
+  --muted:#c0d1c7;
+  --paper:#111815;
+  --card:#1b2520;
+  --line:#384e44;
+  --lime:#9be04e;
+  --orange:#ffb067;
+  --rose:#f0a3c4;
   color-scheme:dark;
 }
-:root[data-theme="dark"] .btn{background:#7cb342;color:#0f1914}
-:root[data-theme="dark"] .btn:hover{background:#94c958}
-:root[data-theme="dark"] .ghost:hover,:root[data-theme="dark"] .icon:hover{background:#24352e}
-:root[data-theme="dark"] input:not([type=checkbox]),:root[data-theme="dark"] select,:root[data-theme="dark"] textarea{background:#14201b;border-color:#354a41;color:var(--ink)}
-:root[data-theme="dark"] input.date-control[readonly]{background:#14201b;color:var(--ink)}
-:root[data-theme="dark"] dialog,:root[data-theme="dark"] #modal{background:var(--card);color:var(--ink);border:1px solid var(--line)}
-:root[data-theme="dark"] #language-options{background:var(--card);box-shadow:0 8px 24px #0008}
-:root[data-theme="dark"] #language-options button[aria-pressed=true]{background:#253830}
-:root[data-theme="dark"] .poster{background:#162920;border:1px solid var(--line)}
-:root[data-theme="dark"] .scan-card,:root[data-theme="dark"] #intake-reminder,:root[data-theme="dark"] .recipe-number{background:#21312a}
-:root[data-theme="dark"] .flatpickr-calendar{background:#1a2621;border-color:#2d3f37;color:#e6efe9}
-:root[data-theme="dark"] .flatpickr-day{color:#e6efe9}
-:root[data-theme="dark"] .flatpickr-day:hover{background:#293c34;border-color:#293c34}
-:root[data-theme="dark"] .flatpickr-day.selected{background:#7cb342;border-color:#7cb342;color:#0f1914}
-:root[data-theme="dark"] .flatpickr-months .flatpickr-month,:root[data-theme="dark"] .flatpickr-weekdays,:root[data-theme="dark"] span.flatpickr-weekday{color:#d0e0d6;fill:#d0e0d6}
-:root[data-theme="dark"] .badge{background:#24382f;color:#d9f0a3}
-:root[data-theme="dark"] .tile{background:#24352e}
-:root[data-theme="dark"] .track{background:#26362f}
-:root[data-theme="dark"] .ring{background:conic-gradient(#7cb342 var(--pct),#26362f 0)}
-:root[data-theme="dark"] .ring:after{background:var(--card)}
-:root[data-theme="dark"] .draft{background:#24332c;border-color:#33493f}
-:root[data-theme="dark"] #notice{background:#7cb342;color:#0f1914}
+:root[data-theme="dark"] body{background:var(--paper);color:var(--ink)}
+:root[data-theme="dark"] header{background:#151f1a;border-bottom-color:var(--line)}
+:root[data-theme="dark"] .brand span{color:#a8e063}
+:root[data-theme="dark"] .brandmark{background:#a8e063}
+:root[data-theme="dark"] .brandmark:after{background:#111815}
+:root[data-theme="dark"] .welcome h1 em,:root[data-theme="dark"] h1 em{color:#b4e872}
+:root[data-theme="dark"] .btn{background:#9be04e;color:#0d1612}
+:root[data-theme="dark"] .btn:hover{background:#b2eb72}
+:root[data-theme="dark"] .pale{background:#2c4724;color:#e7f9c9}
+:root[data-theme="dark"] .ghost,:root[data-theme="dark"] .icon{border-color:#456054;color:var(--ink)}
+:root[data-theme="dark"] .ghost:hover,:root[data-theme="dark"] .icon:hover{background:#25372f}
+:root[data-theme="dark"] .link{color:#b8eb7c}
+:root[data-theme="dark"] button:focus-visible,:root[data-theme="dark"] a:focus-visible,:root[data-theme="dark"] input:focus-visible,:root[data-theme="dark"] select:focus-visible{outline:3px solid #b4e872;outline-offset:3px}
+:root[data-theme="dark"] input:not([type=checkbox]),:root[data-theme="dark"] select,:root[data-theme="dark"] textarea{background:#131d18;border-color:#456054;color:var(--ink)}
+:root[data-theme="dark"] input::placeholder,:root[data-theme="dark"] textarea::placeholder{color:#91a89b}
+:root[data-theme="dark"] input.date-control[readonly]{background:#131d18;color:var(--ink);border-color:#456054}
+:root[data-theme="dark"] dialog,:root[data-theme="dark"] #modal{background:#1b2520;color:var(--ink);border:1px solid #456054}
+:root[data-theme="dark"] dialog::backdrop{background:#050907cc}
+:root[data-theme="dark"] #language-options{background:#1b2520;border-color:#456054;box-shadow:0 8px 24px #000a}
+:root[data-theme="dark"] #language-options button[aria-pressed=true]{background:#293e34;color:#f2f6f3}
+
+/* Fix Energy Card & Ring Contrast in Dark Mode */
+:root[data-theme="dark"] .energy{background:#1d3328;color:#f4f8f5;border:1px solid #426353}
+:root[data-theme="dark"] .energy h2{color:#b4e872}
+:root[data-theme="dark"] .energy .eyebrow,:root[data-theme="dark"] .energy .fine{color:#cfe0d6}
+:root[data-theme="dark"] .ring{background:conic-gradient(#a8e063 var(--pct),#354d42 0)}
+:root[data-theme="dark"] .ring:after{background:#1d3328}
+:root[data-theme="dark"] .ring span{color:#f4f8f5;font-weight:700}
+
+/* Fix Modal Tabs Contrast in Dark Mode */
+:root[data-theme="dark"] .tabs{background:#111815;border:1px solid #3c5449}
+:root[data-theme="dark"] .tabs button{color:#d4e3da}
+:root[data-theme="dark"] .tabs button.active{background:#9be04e;color:#0d1612;font-weight:700;box-shadow:none}
+
+/* Fix Login Poster Contrast in Dark Mode */
+:root[data-theme="dark"] .poster{background:#182b22;color:#f4f8f5;border:1px solid #3d594b}
+:root[data-theme="dark"] .poster .display{color:#f4f8f5}
+:root[data-theme="dark"] .poster .display em{color:#b4e872}
+:root[data-theme="dark"] .poster .eyebrow{color:#cbe99d}
+:root[data-theme="dark"] .poster-foot{border-top-color:#456355;color:#d6e5dc}
+
+/* Fix Week Bars, Tiles, Badges, Errors & Scan Card in Dark Mode */
+:root[data-theme="dark"] .week i{background:#7db36b}
+:root[data-theme="dark"] .week div:last-child i{background:#b4e872}
+:root[data-theme="dark"] .week b{color:#f2f6f3}
+:root[data-theme="dark"] .tile{background:#253930;color:#ffd580}
+:root[data-theme="dark"] .track{background:#2c3f36}
+:root[data-theme="dark"] .badge{background:#263d32;color:#d8f3a2;border:1px solid #3d5e4d}
+:root[data-theme="dark"] .draft{background:#26362e;border:1px solid #425c4f}
+:root[data-theme="dark"] .error{color:#ff9e96;font-weight:700}
+:root[data-theme="dark"] .warn{background:#382a16;color:#ffe0a8;border:1px solid #755628}
+:root[data-theme="dark"] .scan-card,:root[data-theme="dark"] #intake-reminder,:root[data-theme="dark"] .recipe-number{background:#22332b;color:var(--ink)}
+:root[data-theme="dark"] .scan-facts div:first-child{background:#1d3328;color:#f4f8f5}
+:root[data-theme="dark"] .flatpickr-calendar{background:#1b2520;border-color:#456054;color:#f2f6f3}
+:root[data-theme="dark"] .flatpickr-day{color:#f2f6f3}
+:root[data-theme="dark"] .flatpickr-day:hover{background:#2b4036;border-color:#2b4036}
+:root[data-theme="dark"] .flatpickr-day.selected{background:#9be04e;border-color:#9be04e;color:#0d1612;font-weight:700}
+:root[data-theme="dark"] .flatpickr-months .flatpickr-month,:root[data-theme="dark"] .flatpickr-weekdays,:root[data-theme="dark"] span.flatpickr-weekday{color:#dce9e1;fill:#dce9e1}
+:root[data-theme="dark"] #notice{background:#9be04e;color:#0d1612;font-weight:700}
 
 #theme-toggle{font-size:1.1rem;line-height:1}
-.water-card{margin-top:14px}
+.water-card{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 .water-bar{height:10px;background:var(--line);border-radius:99px;overflow:hidden;margin:10px 0}
-.water-bar i{display:block;height:100%;background:#4a9ed6;border-radius:99px;transition:width .25s ease}
+.water-bar i{display:block;height:100%;background:#4aa8e0;border-radius:99px;transition:width .25s ease}
 .water-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .water-actions button{padding:7px 13px;font-size:.82rem}
 .weekly-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0;font-size:.84rem}
@@ -276,13 +312,23 @@ input.date-control[readonly]{cursor:pointer;background:#fffdf7}
 .export-row button{padding:8px 14px;font-size:.82rem}
 .result-actions{display:flex;align-items:center;gap:6px;flex:none}
 .icon.danger{color:#c0392b;border-color:#e5b5b0;font-size:1rem}
-:root[data-theme="dark"] .icon.danger{color:#ff8a80;border-color:#613633}
+:root[data-theme="dark"] .icon.danger{color:#ff9e96;border-color:#78423e}
 .template-chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px}
 .chip{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:99px;border:1px solid var(--line);background:var(--card);font-size:.82rem}
 .chip button{border:0;background:transparent;padding:0;font-weight:700;cursor:pointer}
-.workout-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin:16px 0}
-.workout-card{display:flex;flex-direction:column;gap:8px}
-.workout-meta{display:flex;flex-wrap:wrap;gap:8px;font-size:.8rem;color:var(--muted)}
+.workout-controls{display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end;margin:0 0 16px}
+@media(max-width:700px){.workout-controls{grid-template-columns:1fr}}
+.workout-session{margin-bottom:14px}
+.workout-meta{display:flex;flex-wrap:wrap;gap:8px;font-size:.84rem;color:var(--muted);margin-top:4px}
+.exercise-list{display:grid;gap:12px;margin:14px 0}
+.exercise-item{padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--paper)}
+.exercise-item h4{margin:0 0 4px;font-size:.98rem}
+.exercise-item ol{margin:8px 0;padding-left:1.25rem;font-size:.88rem}
+.exercise-item li{margin:4px 0}
+.ext-links{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.ext-links a{display:inline-flex;align-items:center;gap:4px;padding:6px 12px;border-radius:99px;border:1px solid var(--line);text-decoration:none;font-size:.82rem;font-weight:700}
+.ext-links a:hover{background:var(--line)}
+.weight-svg{width:100%;height:145px;display:block;margin:10px 0}
 .security-card{margin-top:18px}
 .meal-actions{display:flex;gap:10px;align-items:center}
 .barcode-row{display:flex;gap:8px;align-items:stretch}

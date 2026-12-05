@@ -1,10 +1,10 @@
-import './tanya-gizi.js';
+import './tanya-gizi.js?v=v2-2';
 import {tr,lang,locale,setLanguage} from './language.js?v=menu-2';
 import {$,esc,fmt,nutrientText,today,meals,sources,field,select,session,setSession,api,modal,close,notice,submit,dateText} from './core.js?v=menu-2';
 import {openLog,reviewDraft,setScanProvider} from './log.js?v=menu-2';
 import {plannerScreen} from './planner.js?v=menu-2';
 import {refreshReminder,reminderSettings} from './reminder.js?v=menu-2';
-let day=today(),profile,serial=0,lastDashboard='';
+let day=today(),profile,serial=0,lastDashboard='',workoutState={goal:'',q:'',data:null};
 const words=(id,en)=>lang==='en'?en:id;
 const routes={
   get hari(){return tr("Jurnal")},
@@ -25,7 +25,7 @@ function applyTheme(mode,persist=true){
  else delete document.documentElement.dataset.theme;
  if(persist)try{localStorage.setItem('macromate-theme',mode)}catch{}
  const meta=document.querySelector('meta[name=theme-color]');
- if(meta)meta.content=dark?'#121b17':'#233c30';
+ if(meta)meta.content=dark?'#111815':'#233c30';
  if(themeBtn){
   themeBtn.textContent=dark?'☀':'☾';
   const lbl=dark?words('Aktifkan mode terang','Switch to light mode'):words('Aktifkan mode gelap','Switch to dark mode');
@@ -98,7 +98,7 @@ function nav(page){
 
 function profileScreen(){
  const b=profile.biometrics||{},u=profile.user;
- root.innerHTML=`<div class="box"><p class="eyebrow">${tr("Data pribadi")}</p><h1>${b.id?(tr("Profil dan target")):(tr("Hitung target awal"))}</h1><p class="sub">${esc(u.email)} · ${tr("Lahir")} ${esc(u.birth_date)}</p><form class="card" id="profile-form">${field((tr("Nama tampilan")),'display_name','text',`maxlength="100" autocomplete="name" value="${esc(u.display_name||'')}"`).replace(' required','')}<div class="pair">${field((tr("Tanggal lahir")),'birth_date','date',`value="${esc(u.birth_date)}" max="${today()}"`)}${select((tr("Jenis kelamin")),'gender',{male:(tr("Laki-laki")),female:(tr("Perempuan"))},u.gender)}</div><div class="pair">${field((tr("Berat badan (kg)")),'weight_kg','number',`min="25" max="300" step="0.1" value="${b.weight_kg??''}"`)}${field((tr("Tinggi badan (cm)")),'height_cm','number',`min="100" max="250" step="0.1" value="${b.height_cm??''}"`)}</div>${select((tr("Aktivitas harian")),'activity_level',{sedentary:(tr("Sedenter · banyak duduk")),light:(tr("Ringan")),moderate:(tr("Sedang")),heavy:(tr("Berat")),very_heavy:(tr("Sangat berat"))},b.activity_level)}${select((tr("Tujuan")),'goal_type',{maintain:(tr("Menjaga berat badan")),lose:(tr("Menurunkan berat badan")),gain:(tr("Menaikkan berat badan"))},b.goal_type)}${select((tr("Distribusi makronutrien")),'macro_mode',{general:(tr("Umum · AMDR")),active:(tr("Aktif / olahraga"))},b.macro_mode)}<p class="fine">${tr("Perubahan berlaku mulai hari ini (WIB). Target pada hari sebelumnya tetap tersimpan.")}</p><p class="error" role="alert"></p><button class="btn" type="submit">${tr("Simpan dan hitung target")}</button></form><div id="reminder-settings"></div>
+ root.innerHTML=`<div class="box"><p class="eyebrow">${tr("Data pribadi")}</p><h1>${b.id?(tr("Profil dan target")):(tr("Hitung target awal"))}</h1><p class="sub">${esc(u.email)} · ${tr("Lahir")} ${esc(u.birth_date)}</p><form class="card" id="profile-form">${field((tr("Nama tampilan")),'display_name','text',`maxlength="100" autocomplete="name" value="${esc(u.display_name||'')}"`).replace(' required','')}<div class="pair">${field((tr("Tanggal lahir")),'birth_date','date',`value="${esc(u.birth_date)}" max="${today()}"`)}${select((tr("Jenis kelamin")),'gender',{male:(tr("Laki-laki")),female:(tr("Perempuan"))},u.gender)}</div><div class="pair">${field((tr("Berat badan (kg)")),'weight_kg','number',`min="25" max="300" step="0.1" value="${b.weight_kg??''}"`)}${field((tr("Tinggi badan (cm)")),'height_cm','number',`min="100" max="250" step="0.1" value="${b.height_cm??''}"`)}</div><label class="field">${words('Target berat badan (kg, opsional)','Target weight (kg, optional)')}<input name="target_weight_kg" type="number" min="25" max="300" step="0.1" value="${b.target_weight_kg??''}" placeholder="${words('Contoh: 65','Example: 65')}"></label>${select((tr("Aktivitas harian")),'activity_level',{sedentary:(tr("Sedenter · banyak duduk")),light:(tr("Ringan")),moderate:(tr("Sedang")),heavy:(tr("Berat")),very_heavy:(tr("Sangat berat"))},b.activity_level)}${select((tr("Tujuan")),'goal_type',{maintain:(tr("Menjaga berat badan")),lose:(tr("Menurunkan berat badan")),gain:(tr("Menaikkan berat badan"))},b.goal_type)}${select((tr("Distribusi makronutrien")),'macro_mode',{general:(tr("Umum · AMDR")),active:(tr("Aktif / olahraga"))},b.macro_mode)}<p class="fine">${tr("Perubahan berlaku mulai hari ini (WIB). Target pada hari sebelumnya tetap tersimpan.")}</p><p class="error" role="alert"></p><button class="btn" type="submit">${tr("Simpan dan hitung target")}</button></form><div id="reminder-settings"></div>
  <section class="card security-card"><h2>${words('Keamanan akun','Account security')}</h2><p class="fine" id="sessions-info">${words('Memeriksa sesi aktif…','Checking active sessions…')}</p><form id="password-form">${field(words('Kata sandi saat ini','Current password'),'current_password','password','minlength="8" maxlength="128" autocomplete="current-password"')}${field(words('Kata sandi baru','New password'),'new_password','password','minlength="10" maxlength="128" autocomplete="new-password" placeholder="Min. 10 karakter (besar, kecil, angka, simbol)"')}<p class="error" role="alert"></p><button class="ghost" type="submit">${words('Ganti kata sandi','Change password')}</button></form><div class="actions" style="margin-top:14px"><button class="ghost" id="logout">${tr("Keluar")}</button><button class="ghost" id="logout-all">${words('Keluar dari semua perangkat','Sign out all devices')}</button></div></section></div>`;
  const reminderBox=$('#reminder-settings');
  reminderSettings(reminderBox).catch(e=>{if(reminderBox.isConnected)reminderBox.textContent=e.message});
@@ -111,15 +111,76 @@ function profileScreen(){
  $('#logout').onclick=async()=>{try{await api('/auth/logout','POST');setSession(null);close();location.hash='hari';authScreen()}catch(e){notice(e.message)}};
  $('#logout-all').onclick=async()=>{if(!window.confirm(words('Keluar dari semua perangkat yang sedang masuk?','Sign out from all signed-in devices?')))return;try{await api('/auth/logout-all','POST');setSession(null);close();location.hash='hari';authScreen()}catch(e){notice(e.message)}};
  attachCalendar($('[name=birth_date]'),(tr("Tanggal lahir")),u.birth_date);
- submit($('#profile-form'),async d=>{d.weight_kg=+d.weight_kg;d.height_cm=+d.height_cm;await api('/profile','PUT',d);day=today();location.hash='hari';await render();notice((tr("Target harian sudah diperbarui.")))});
+ submit($('#profile-form'),async d=>{
+  d.weight_kg=+d.weight_kg;d.height_cm=+d.height_cm;
+  d.target_weight_kg=d.target_weight_kg===''?null:+d.target_weight_kg;
+  await api('/profile','PUT',d);day=today();location.hash='hari';await render();notice((tr("Target harian sudah diperbarui.")));
+ });
 }
 
-function workoutScreen(data){
- root.innerHTML=`<article class="box"><p class="eyebrow">${words('Panduan aktivitas','Activity guide')}</p><h1>${words('Saran <em>olahraga.</em>','Workout <em>guide.</em>')}</h1>
- <section class="card"><span class="badge">BMI ${fmt(data.bmi,1)}</span><h2 style="margin-top:12px">${esc(data.title)}</h2><p>${esc(data.summary)}</p>
- <div class="weekly-stats"><div><small>${words('Target kardio mingguan','Weekly cardio target')}</small><strong>${data.weekly_cardio_min[0]}–${data.weekly_cardio_min[1]} ${words('menit','min')}</strong></div><div><small>${words('Latihan kekuatan','Strength training')}</small><strong>${esc(data.strength_days)}</strong></div><div><small>${words('Target langkah harian','Daily step goal')}</small><strong>${esc(data.daily_steps)}</strong></div></div></section>
- <div class="workout-grid">${data.sessions.map(s=>`<section class="card workout-card"><span class="eyebrow">${esc(s.category)}</span><h3>${esc(s.name)}</h3><div class="workout-meta"><span>${esc(s.frequency)}</span><span>·</span><span>${s.duration_min} ${words('menit','min')}</span><span>·</span><span>≈ ${fmt(s.estimated_kcal)} ${tr("kkal")}</span></div><p class="fine">${esc(s.tip)}</p></section>`).join('')}</div>
- <section class="card"><h3>${words('Catatan keamanan','Safety notes')}</h3><ul class="list">${data.safety_notes.map(n=>`<li>${esc(n)}</li>`).join('')}</ul><p class="fine" style="margin-top:10px"><a href="${esc(data.reference.url)}" target="_blank" rel="noopener noreferrer">${esc(data.reference.name)} ↗</a></p></section></article>`;
+function workoutScreen(){
+ const goalOptions={
+  lose:words('Menurunkan berat badan & bakar lemak','Fat loss & muscle preservation'),
+  gain:words('Menaikkan massa otot & kekuatan','Build muscle & strength'),
+  maintain:words('Menjaga berat badan & kebugaran','Maintain weight & general fitness'),
+  stamina:words('Meningkatkan stamina & kardio','Boost stamina & cardio'),
+  flexibility:words('Fleksibilitas, postur & peregangan','Flexibility, posture & recovery'),
+  home:words('Olahraga di rumah tanpa alat','No-equipment home workout'),
+ };
+ const selectedGoal=workoutState.goal||profile?.biometrics?.goal_type||'maintain';
+ root.innerHTML=`<article class="planner"><div class="top"><div><p class="eyebrow">${words('Panduan aktivitas & tutorial','Activity & tutorial guide')}</p><h1>${words('Rekomendasi <em>olahraga.</em>','Workout <em>guide.</em>')}</h1></div></div>
+ <form class="card planner-form" id="workout-form"><div class="workout-controls">
+  ${select(words('Pilih tujuan olahraga','Choose your workout goal'),'goal',goalOptions,selectedGoal)}
+  <label class="field">${words('Filter gerakan (opsional)','Filter movement (optional)')}<input name="q" value="${esc(workoutState.q)}" placeholder="${words('Misal: squat, perut, punggung, lari','E.g.: squat, core, back, jog')}"></label>
+  <button class="btn" type="submit">${words('Tampilkan rekomendasi','Show recommendations')}</button>
+ </div><p class="fine">${words('Pilih tujuan olahraga di atas untuk melihat program latihan, daftar gerakan, tutorial langkah demi langkah, serta tautan panduan Google dan YouTube.','Pick a workout goal above to get tailored sessions, exercise lists, step-by-step tutorials, plus Google and YouTube links.')}</p></form>
+ <div id="workout-result"></div></article>`;
+
+ async function loadWorkouts(goal,q){
+  const box=$('#workout-result');
+  box.innerHTML=`<p class="sub">${words('Menyusun rekomendasi olahraga…','Loading workout recommendations…')}</p>`;
+  try{
+   const data=await api(`/workouts/recommendations?goal=${encodeURIComponent(goal)}&q=${encodeURIComponent(q)}&language=${lang}`);
+   workoutState={goal,q,data};
+   if(!box.isConnected)return;
+   box.innerHTML=`<section class="card" style="margin-bottom:14px"><span class="badge">BMI ${fmt(data.bmi,1)}</span><h2 style="margin-top:12px">${esc(data.title)}</h2><p>${esc(data.summary)}</p>
+   <div class="weekly-stats"><div><small>${words('Target kardio mingguan','Weekly cardio target')}</small><strong>${data.weekly_cardio_min[0]}–${data.weekly_cardio_min[1]} ${words('menit','min')}</strong></div><div><small>${words('Latihan kekuatan','Strength training')}</small><strong>${esc(data.strength_days)}</strong></div><div><small>${words('Target langkah harian','Daily step goal')}</small><strong>${esc(data.daily_steps)}</strong></div></div></section>
+   ${data.sessions.length?data.sessions.map((s,si)=>`<details class="card recipe workout-session" ${si===0?'open':''}><summary><span class="recipe-number">${si+1}</span><div><strong>${esc(s.name)}</strong><small>${esc(s.category)} · ${esc(s.frequency)} · ${s.duration_min} ${words('menit','min')} · ≈ ${fmt(s.estimated_kcal)} ${tr("kkal")}</small></div></summary>
+   <div class="recipe-body"><p class="fine">${esc(s.tip)}</p>
+   <div class="ext-links"><a href="${esc(s.google_url)}" target="_blank" rel="noopener noreferrer">Google: ${words('Panduan sesi','Session guide')} ↗</a><a href="${esc(s.youtube_url)}" target="_blank" rel="noopener noreferrer">YouTube: ${words('Video sesi','Session video')} ↗</a></div>
+   <div class="exercise-list">${s.exercises.map((ex,ei)=>`<div class="exercise-item"><h4>${ei+1}. ${esc(ex.name)}</h4><div class="workout-meta"><strong>${esc(ex.sets_reps)}</strong></div><ol>${ex.tutorial.map(step=>`<li>${esc(step)}</li>`).join('')}</ol><div class="ext-links"><a href="${esc(ex.google_url)}" target="_blank" rel="noopener noreferrer">Google ↗</a><a href="${esc(ex.youtube_url)}" target="_blank" rel="noopener noreferrer">YouTube ↗</a></div></div>`).join('')}</div></div></details>`).join(''):`<section class="card"><p class="sub">${words('Tidak ada gerakan yang cocok dengan kata kunci tersebut. Kosongkan filter untuk melihat semua gerakan.','No exercises matched that filter. Clear the filter to view all exercises.')}</p></section>`}
+   <section class="card"><h3>${words('Catatan keamanan','Safety notes')}</h3><ul class="list">${data.safety_notes.map(n=>`<li>${esc(n)}</li>`).join('')}</ul><p class="fine" style="margin-top:10px"><a href="${esc(data.reference.url)}" target="_blank" rel="noopener noreferrer">${esc(data.reference.name)} ↗</a></p></section>`;
+  }catch(e){if(box.isConnected)box.innerHTML=`<section class="card"><p class="error">${esc(e.message)}</p></section>`}
+ }
+
+ $('#workout-form').onsubmit=e=>{
+  e.preventDefault();
+  const fd=Object.fromEntries(new FormData(e.target));
+  loadWorkouts(fd.goal,fd.q||'');
+ };
+ if(workoutState.data&&workoutState.goal===selectedGoal){
+  loadWorkouts(workoutState.goal,workoutState.q);
+ }
+}
+
+function weightChartSvg(weightData){
+ const pts=weightData?.entries||[];
+ if(!pts.length)return '';
+ const vals=pts.map(p=>p.weight_kg);
+ const target=weightData.target_weight_kg;
+ if(target!=null)vals.push(target);
+ const minV=Math.floor(Math.min(...vals)-2), maxV=Math.ceil(Math.max(...vals)+2);
+ const span=Math.max(1,maxV-minV);
+ const W=320,H=130,padX=28,padY=18;
+ const xOf=i=>pts.length===1?W/2:padX+(i*(W-padX*2))/(pts.length-1);
+ const yOf=v=>H-padY-((v-minV)*(H-padY*2))/span;
+ const poly=pts.map((p,i)=>`${xOf(i).toFixed(1)},${yOf(p.weight_kg).toFixed(1)}`).join(' ');
+ const targetY=target!=null?yOf(target):null;
+ return `<svg class="weight-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${words('Grafik perkembangan berat badan','Weight trend chart')}">
+  ${targetY!=null?`<line x1="${padX}" y1="${targetY.toFixed(1)}" x2="${W-padX}" y2="${targetY.toFixed(1)}" stroke="currentColor" stroke-opacity="0.45" stroke-dasharray="4 4" stroke-width="1.5"/><text x="${W-padX}" y="${(targetY-4).toFixed(1)}" text-anchor="end" fill="currentColor" font-size="10" opacity="0.8">${words('Target','Goal')} ${fmt(target,1)} kg</text>`:''}
+  ${pts.length>1?`<polyline fill="none" stroke="var(--lime)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="${poly}"/>`:''}
+  ${pts.map((p,i)=>`<circle cx="${xOf(i).toFixed(1)}" cy="${yOf(p.weight_kg).toFixed(1)}" r="4.5" fill="var(--lime)" stroke="var(--card)" stroke-width="1.5"/><text x="${xOf(i).toFixed(1)}" y="${(yOf(p.weight_kg)-8).toFixed(1)}" text-anchor="middle" fill="currentColor" font-size="10">${fmt(p.weight_kg,1)}</text>`).join('')}
+ </svg>`;
 }
 
 function weekChart(rows){
@@ -130,7 +191,7 @@ function weekChart(rows){
 }
 
 function macroBars(t,used){
- return Object.entries({carbs_g:[(tr("Karbohidrat")),'#b4d579'],protein_g:['Protein','#edaa78'],fat_g:[(tr("Lemak")),'#d4a6ba']}).map(([k,[label,color]])=>`<div><p><strong>${label}</strong><span>${fmt(used[k],1)} / ${t?fmt(t[k],1):'—'} g</span></p><div class="track"><i style="width:${t?Math.min(100,100*used[k]/t[k]):0}%;background:${color}"></i></div></div>`).join('');
+ return Object.entries({carbs_g:[(tr("Karbohidrat")),'#a8e063'],protein_g:['Protein','#ffb067'],fat_g:[(tr("Lemak")),'#f0a3c4']}).map(([k,[label,color]])=>`<div><p><strong>${label}</strong><span>${fmt(used[k],1)} / ${t?fmt(t[k],1):'—'} g</span></p><div class="track"><i style="width:${t?Math.min(100,100*used[k]/t[k]):0}%;background:${color}"></i></div></div>`).join('');
 }
 
 function attachCalendar(input,label,defaultDate){
@@ -165,13 +226,14 @@ function addCalendarYearPicker(calendar){
  });
 }
 
-function dash(data, water, weekly){
+function dash(data, water, weekly, weight){
  $('#pickday')?._flatpickr?.destroy();
- lastDashboard=JSON.stringify({data,water,weekly});
+ lastDashboard=JSON.stringify({data,water,weekly,weight});
  const t=data.target,cal=data.consumed.calories,goal=t?.energy.target_calories,pc=goal?Math.round(100*cal/goal):0;
  const displayName=profile?.user?.display_name?.trim();
  const entries=k=>data.meals.filter(m=>m.meal_type===k);
  const lastWaterId=water?.entries?.[0]?.id||'';
+ const curW=weight?.current_weight_kg, tgtW=weight?.target_weight_kg, diffW=weight?.delta_to_target_kg;
  root.innerHTML=`<div class="top"><div><p class="eyebrow">${esc(dateText(day))}</p><h1>${displayName?`${tr("Halo")}, <em>${esc(displayName)}</em>`:tr("Jurnal <em>harian.</em>")}</h1></div><div class="actions"><input class="date-control" id="pickday" aria-label="${tr("Tanggal jurnal")}" type="date" value="${day}" max="${today()}"><button class="btn" id="add">＋ ${tr("Catat makan")}</button></div></div>
  <div class="summary"><section class="energy card"><div><p class="eyebrow">${tr("Energi tercatat")}</p><h2>${fmt(cal)} <small>${tr("kkal")}</small></h2><div class="fine">${goal?`${tr("dari")} ${fmt(goal)} ${tr("kkal")} · ${fmt(Math.abs(goal-cal))} ${tr("kkal")} ${goal>=cal?(tr("tersisa")):(tr("di atas target"))}`:(tr("Belum ada target pada tanggal ini"))}</div></div><div class="ring" style="--pct:${Math.min(pc,100)}%"><span>${pc}%</span></div></section>
  <section class="card macro"><p class="eyebrow">${tr("Makronutrien")}</p>${macroBars(t?.macronutrients,data.consumed)}</section></div>
@@ -179,13 +241,24 @@ function dash(data, water, weekly){
  ${data.drafts.map((m,i)=>`<div class="draft rowline"><span>${tr("Draf foto")} · ${meals[m.meal_type]}</span><button class="link" data-draft="${i}">${tr("Periksa")}</button></div>`).join('')}
  ${Object.entries(meals).map(([k,label],i)=>`<div class="meal"><span class="tile"><i>${['☼','◒','☾','✧'][i]}</i></span><div><strong>${label}</strong><small>${entries(k).length?esc(entries(k).map(m=>m.items.map(x=>x.item_name).join(', ')).join(' · ')):(tr("Belum ada makanan"))}</small></div><button class="ghost" data-meal="${k}">${entries(k).length?(tr("Lihat")):(tr("Catat"))}</button></div>`).join('')}
  ${water?`<div class="water-card"><div class="rowline"><strong>💧 ${words('Air minum','Water intake')}</strong><span>${fmt(water.consumed_ml)} / ${fmt(water.target_ml)} ml (${water.percent}%)</span></div><div class="water-bar"><i style="width:${water.percent}%"></i></div><div class="water-actions"><button class="ghost" type="button" data-water="250">+250 ml</button><button class="ghost" type="button" data-water="500">+500 ml</button>${lastWaterId?`<button class="link" type="button" id="water-undo">${words('Batalkan terakhir','Undo last')}</button>`:''}</div></div>`:''}</section>
- <aside class="stack"><section class="card"><p class="eyebrow">${tr("Energi")} · ${tr("kkal")}</p><h2>${tr("Tujuh hari")}</h2><div class="week">${weekChart(data.week)}</div>
+ <aside class="stack">
+ <section class="card"><div class="rowline"><div><p class="eyebrow">${words('Target & perkembangan berat badan','Weight target & progress')}</p><h2 style="margin-bottom:4px">${curW!=null?`${fmt(curW,1)} <small>kg</small>`:'—'}</h2></div><button class="ghost" type="button" id="update-weight">＋ ${words('Catat berat','Log weight')}</button></div>
+ <p class="fine">${tgtW!=null?`${words('Target','Target')}: <strong>${fmt(tgtW,1)} kg</strong> · ${diffW===0?words('Target tercapai!','Goal reached!'):`${fmt(Math.abs(diffW),1)} kg ${diffW>0?words('lagi untuk turun','to lose'):words('lagi untuk naik','to gain')}`}`:words('Belum ada target berat badan. Klik Catat berat untuk mengatur target.','No target weight set yet. Click Log weight to set one.')}</p>
+ ${weightChartSvg(weight)}</section>
+ <section class="card"><p class="eyebrow">${tr("Energi")} · ${tr("kkal")}</p><h2>${tr("Tujuh hari")}</h2><div class="week">${weekChart(data.week)}</div>
  ${weekly?`<div class="weekly-stats"><div><small>${words('Rata-rata kalori','Avg calories')}</small><strong>${fmt(weekly.averages.calories)} ${tr("kkal")}</strong></div><div><small>${words('Rata-rata protein','Avg protein')}</small><strong>${fmt(weekly.averages.protein_g,1)} g</strong></div><div><small>${words('Rata-rata serat','Avg fiber')}</small><strong>${fmt(weekly.averages.fiber_g,1)} g</strong></div><div><small>${words('Konsistensi','Streak')}</small><strong>${weekly.streak_days} ${words('hari','days')}</strong></div></div>`:''}
  <div class="export-row"><button class="ghost" type="button" id="export-csv">⬇ ${words('Ekspor CSV (7 hari)','Export CSV (7d)')}</button><button class="ghost" type="button" id="print-pdf">🖨 ${words('Cetak / PDF','Print / PDF')}</button></div></section>
  ${t?`<section class="card"><p class="eyebrow">${tr("Target harian")}</p><p class="metric">${fmt(goal)} <small>${tr("kkal")}</small></p><p class="fine">BMR ${fmt(t.energy.bmr_kcal)} · TDEE ${fmt(t.energy.tdee_kcal)} ${tr("kkal")}</p><div class="rowline"><a href="#olahraga">${words('Saran olahraga','Workouts')} ↗</a><a href="#sains">${tr("Dasar ilmiah")} ↗</a></div></section>`:''}</aside></div>`;
  attachCalendar($('#pickday'),(tr("Tanggal jurnal")),day);
  $('#pickday').onchange=e=>{if(e.target.value && e.target.value<=today()){day=e.target.value;render()}};
  $('#add').onclick=()=>openLog(day,'lunch',render);
+ $('#update-weight').onclick=()=>{
+  modal(words('Catat & target berat badan','Log & target weight'),`<form id="weight-form">${field(words('Berat badan saat ini (kg)','Current weight (kg)'),'weight_kg','number',`min="25" max="300" step="0.1" value="${curW??''}"`)}<label class="field">${words('Target berat badan (kg, opsional)','Target weight (kg, optional)')}<input name="target_weight_kg" type="number" min="25" max="300" step="0.1" value="${tgtW??''}" placeholder="${words('Contoh: 65','Example: 65')}"></label><p class="error" role="alert"></p><button class="btn full" type="submit">${words('Simpan berat badan','Save weight')}</button></form>`);
+  submit($('#weight-form'),async d=>{
+   await api('/weight','POST',{weight_kg:+d.weight_kg,target_weight_kg:d.target_weight_kg===''?null:+d.target_weight_kg});
+   close();await render();notice(words('Berat badan & target diperbarui.','Weight & target updated.'));
+  });
+ };
  root.querySelectorAll('[data-water]').forEach(b=>b.onclick=async()=>{
   try{await api('/water','POST',{amount_ml:+b.dataset.water,logged_date:day});await render()}catch(e){notice(e.message)}
  });
@@ -238,15 +311,16 @@ async function render(){
   if(!profile.biometrics&&page==='hari')page='profil';
   nav(page);refreshReminder();
   if(page==='menu')plannerScreen(root,profile,()=>{day=today();location.hash='hari'});
-  if(page==='olahraga'){const w=await api('/workouts/recommendations?language='+lang);if(id===serial)workoutScreen(w)}
+  if(page==='olahraga')workoutScreen();
   if(page==='profil')profileScreen();
   if(page==='hari'){
-   const [d,w,wk]=await Promise.all([
+   const [d,w,wk,wt]=await Promise.all([
     api('/dashboard/daily?date='+day),
     api('/water?date='+day).catch(()=>null),
     api('/dashboard/weekly?date='+day).catch(()=>null),
+    api('/weight/history').catch(()=>null),
    ]);
-   if(id===serial)dash(d,w,wk);
+   if(id===serial)dash(d,w,wk,wt);
   }
   if(page==='sains'){const [refs,t]=await Promise.all([api('/references/scientific'),api('/targets/active')]);if(id===serial)science(refs,t)}
  }catch(e){if(id===serial){root.innerHTML=("<div class=\"box card\"><h2>"+tr("Halaman belum termuat")+"</h2><p class=\"error\"></p><button class=\"btn\" id=\"retry\">"+tr("Coba lagi")+"</button></div>");root.querySelector('.error').textContent=e.message;$('#retry').onclick=render}}
@@ -257,7 +331,6 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 window.addEventListener('macromate-resume',()=>{if(session()&&!$('#modal').open&&(!location.hash||location.hash==='#hari'))render()});
 render();
 
-// Light background sync (60s instead of 15s) to reduce battery & Railway traffic.
 let syncing=false;
 setInterval(async()=>{
  const dateField=$('#pickday');
@@ -265,12 +338,13 @@ setInterval(async()=>{
  const stamp=serial,selected=day;
  syncing=true;
  try{
-   const [next,w,wk]=await Promise.all([
+   const [next,w,wk,wt]=await Promise.all([
     api('/dashboard/daily?date='+selected),
     api('/water?date='+selected).catch(()=>null),
     api('/dashboard/weekly?date='+selected).catch(()=>null),
+    api('/weight/history').catch(()=>null),
    ]);
-   if(stamp===serial&&day===selected&&!$('#modal').open&&$('#pickday')===dateField&&!dateField?._flatpickr?.isOpen&&document.activeElement!==dateField&&JSON.stringify({data:next,water:w,weekly:wk})!==lastDashboard)dash(next,w,wk);
+   if(stamp===serial&&day===selected&&!$('#modal').open&&$('#pickday')===dateField&&!dateField?._flatpickr?.isOpen&&document.activeElement!==dateField&&JSON.stringify({data:next,water:w,weekly:wk,weight:wt})!==lastDashboard)dash(next,w,wk,wt);
  }catch{}
  finally{syncing=false}
 },60000);

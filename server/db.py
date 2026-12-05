@@ -123,6 +123,10 @@ def init():
             c.run("ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name TEXT NOT NULL DEFAULT ''")
         elif "display_name" not in {col["name"] for col in c.all("PRAGMA table_info(users)")}:
             c.run("ALTER TABLE users ADD COLUMN display_name TEXT NOT NULL DEFAULT ''")
+        if PG:
+            c.run("ALTER TABLE user_biometrics ADD COLUMN IF NOT EXISTS target_weight_kg REAL CHECK(target_weight_kg BETWEEN 25 AND 300)")
+        elif "target_weight_kg" not in {col["name"] for col in c.all("PRAGMA table_info(user_biometrics)")}:
+            c.run("ALTER TABLE user_biometrics ADD COLUMN target_weight_kg REAL CHECK(target_weight_kg BETWEEN 25 AND 300)")
         # Existing installations keep their accounts and meal history.
         for table, constraint in (
             ("foods", "fiber_g BETWEEN 0 AND 100"),

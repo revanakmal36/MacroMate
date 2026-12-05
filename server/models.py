@@ -81,6 +81,7 @@ class Biometrics(Model):
     activity_level: Literal["sedentary", "light", "moderate", "heavy", "very_heavy"]
     goal_type: Literal["maintain", "lose", "gain"]
     macro_mode: Literal["general", "active"]
+    target_weight_kg: float | None = Field(default=None, ge=25, le=300)
 
 
 class ProfileEdit(Biometrics):
@@ -160,3 +161,8 @@ class VisionResult(Model):
 class ReminderSettings(Model):
     enabled: bool
     at_time: str = Field(pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+
+
+class WeightLog(Model):
+    weight_kg: float = Field(ge=25, le=300)
+    target_weight_kg: float | None = Field(default=None, ge=25, le=300)

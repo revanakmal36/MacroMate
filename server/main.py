@@ -23,6 +23,7 @@ from .models import (
     ProfileEdit,
     ReminderSettings,
     WaterEntry,
+    WeightLog,
 )
 from .nutrition import calculate, today, NUTRIENTS, REFERENCES, WIB
 
@@ -127,9 +128,9 @@ def save_target(c, user, body):
     out = calculate(person, body, day)
     bid, tid = uid(), uid()
     c.run(
-        """INSERT INTO user_biometrics(id,user_id,weight_kg,height_cm,activity_level,goal_type,macro_mode)
-           VALUES(?,?,?,?,?,?,?)""",
-        (bid, user, *body.model_dump().values()),
+        """INSERT INTO user_biometrics(id,user_id,weight_kg,height_cm,activity_level,goal_type,macro_mode,target_weight_kg)
+           VALUES(?,?,?,?,?,?,?,?)""",
+        (bid, user, body.weight_kg, body.height_cm, body.activity_level, body.goal_type, body.macro_mode, body.target_weight_kg),
     )
     revision = c.one("SELECT COALESCE(MAX(revision),0)+1 AS n FROM daily_targets WHERE user_id=?", (user,))["n"]
     c.run("UPDATE daily_targets SET is_active=0 WHERE user_id=? AND is_active=1", (user,))
@@ -162,7 +163,12 @@ def references(user=user_dep):
 
 
 @api.get("/workouts/recommendations")
-def workout_recommendations(language: Literal["id", "en"] = "id", user=user_dep):
+def workout_recommendations(
+    goal: Literal["lose", "maintain", "gain", "stamina", "flexibility", "home"] | None = None,
+    q: str = Query("", max_length=120),
+    language: Literal["id", "en"] = "id",
+    user=user_dep,
+):
     with db() as c:
         prof = c.one(
             """SELECT b.*, u.birth_date, u.gender FROM daily_targets t
@@ -172,7 +178,61 @@ def workout_recommendations(language: Literal["id", "en"] = "id", user=user_dep)
         )
     if not prof:
         raise HTTPException(409, "Lengkapi profil untuk mendapatkan saran olahraga.")
-    return workouts.recommend_workouts(prof, language)
+    return workouts.recommend_workouts(prof, language, goal_override=goal, query=q)
+
+
+@api.get("/weight/history")
+def weight_history(user=user_dep):
+    with db() as c:
+        rows = c.all(
+            """SELECT id, weight_kg, target_weight_kg, recorded_at FROM user_biometrics
+               WHERE user_id=? ORDER BY recorded_at ASC, id ASC""",
+            (user,),
+        )
+    if not rows:
+        return {"entries": [], "current_weight_kg": None, "start_weight_kg": None, "target_weight_kg": None, "delta_to_target_kg": None}
+    current = float(rows[-1]["weight_kg"])
+    start = float(rows[0]["weight_kg"])
+    target = rows[-1]["target_weight_kg"]
+    if target is None:
+        for r in reversed(rows):
+            if r["target_weight_kg"] is not None:
+                target = r["target_weight_kg"]
+                break
+    target_val = None if target is None else float(target)
+    delta = None if target_val is None else round(current - target_val, 1)
+    entries = [{"date": str(r["recorded_at"])[:10], "weight_kg": round(float(r["weight_kg"]), 1)} for r in rows[-20:]]
+    return {
+        "entries": entries,
+        "current_weight_kg": round(current, 1),
+        "start_weight_kg": round(start, 1),
+        "target_weight_kg": None if target_val is None else round(target_val, 1),
+        "delta_to_target_kg": delta,
+    }
+
+
+@api.post("/weight", status_code=201)
+def log_weight(body: WeightLog, user=user_dep):
+    with db(True) as c:
+        c.lock_user(user)
+        active_bio = c.one(
+            """SELECT b.* FROM user_biometrics b JOIN daily_targets t
+               ON t.biometric_id=b.id WHERE t.user_id=? AND t.is_active=1""",
+            (user,),
+        )
+        if not active_bio:
+            raise HTTPException(409, "Lengkapi profil terlebih dahulu sebelum mencatat berat badan.")
+        next_target = body.target_weight_kg if body.target_weight_kg is not None else active_bio.get("target_weight_kg")
+        bio = Biometrics(
+            weight_kg=body.weight_kg,
+            height_cm=active_bio["height_cm"],
+            activity_level=active_bio["activity_level"],
+            goal_type=active_bio["goal_type"],
+            macro_mode=active_bio["macro_mode"],
+            target_weight_kg=next_target,
+        )
+        save_target(c, user, bio)
+    return weight_history(user)
 
 
 @api.get("/menu/recommendations")

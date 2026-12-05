@@ -224,7 +224,7 @@ async def _call_chat_provider(prov: str, messages: list[dict]) -> Answer:
 
 
 @router.post("/chat")
-async def chat(body: Question, user=Depends(auth.current)):
+async def chat(body: Question, user=Depends(auth.optional_current)):
     message = " ".join(body.question.casefold().split())
     message = " ".join(re.sub(r"[.!…,]+", " ", message).split())
 
@@ -267,7 +267,7 @@ async def chat(body: Question, user=Depends(auth.current)):
                 "mode": "conversation",
             }
 
-    ctx = _daily_context(user) if body.include_context else None
+    ctx = _daily_context(user) if (user and body.include_context) else None
     providers = vision.configured_providers()
     if not providers:
         return _reference_reply(body.question, body.language, ctx)
