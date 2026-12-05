@@ -196,7 +196,7 @@ async def _call_chat_provider(prov: str, messages: list[dict]) -> Answer:
             ]
             res = await client.post(
                 url,
-                params={"key": os.environ["GEMINI_API_KEY"]},
+                headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"].strip()},
                 json={
                     "systemInstruction": {"parts": [{"text": sys_text}]},
                     "contents": contents,
@@ -224,7 +224,7 @@ async def _call_chat_provider(prov: str, messages: list[dict]) -> Answer:
 
 
 @router.post("/chat")
-async def chat(body: Question, user=Depends(auth.optional_current)):
+async def chat(body: Question, user=Depends(auth.current)):
     message = " ".join(body.question.casefold().split())
     message = " ".join(re.sub(r"[.!…,]+", " ", message).split())
 

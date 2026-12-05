@@ -108,7 +108,7 @@ async def gemini_result_async(image, prompt=PROMPT, schema=VisionResult):
     }
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(55, connect=5)) as client:
-            response = await client.post(url, params={"key": os.environ["GEMINI_API_KEY"]}, json=payload)
+            response = await client.post(url, headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"].strip()}, json=payload)
         if response.status_code == 429:
             raise HTTPException(429, "Kuota penyedia foto tercapai. Coba lagi nanti atau catat manual.")
         response.raise_for_status()

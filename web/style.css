@@ -1,4 +1,4 @@
-﻿:root{--ink:#233c30;--ink2:#173327;--muted:#647269;--paper:#f8f8f1;--card:#fffef9;--line:#d8ded2;--lime:#d5ee80;--orange:#f7a563;--rose:#e8b9b0;--radius:22px;color:var(--ink);background:var(--paper);font:16px/1.48 'Trebuchet MS',Arial,sans-serif;font-synthesis:none}
+:root{--ink:#233c30;--ink2:#173327;--muted:#647269;--paper:#f8f8f1;--card:#fffef9;--line:#d8ded2;--lime:#d5ee80;--orange:#f7a563;--rose:#e8b9b0;--radius:22px;color:var(--ink);background:var(--paper);font:16px/1.48 'Trebuchet MS',Arial,sans-serif;font-synthesis:none}
 *{box-sizing:border-box}
 body{margin:0}
 button,input,select{font:inherit;color:inherit}
@@ -56,7 +56,7 @@ input[type=checkbox]{width:19px;height:19px;accent-color:var(--ink);flex:none}
 .slice:after{content:'';position:absolute;inset:46%;border-radius:50%;background:#ffe6b6}
 .leaf{width:180px;height:111px;left:44%;top:10px;border-radius:95% 0 95% 0;background:repeating-linear-gradient(35deg,transparent 0 22px,#648643 23px 26px),#bdd977;transform:rotate(-12deg)}
 .half{width:175px;height:91px;background:#e8a89d;border-radius:0 0 110px 110px;right:4%;bottom:10px;transform:rotate(-18deg);border-bottom:12px solid #adc879}
-.half:after{content:'â€¢  â€¢  â€¢';display:block;text-align:center;font-size:30px;letter-spacing:8px;color:#664647}
+.half:after{content:'•  •  •';display:block;text-align:center;font-size:30px;letter-spacing:8px;color:#664647}
 .poster-foot{display:flex;justify-content:space-between;border-top:1px solid #71816d;padding-top:14px;font-size:.75rem;margin-top:20px;color:#e2eadc}
 .top{display:flex;justify-content:space-between;align-items:flex-end;gap:18px;margin:36px 0 22px}
 .top .eyebrow{margin-bottom:10px}
@@ -209,7 +209,7 @@ input.date-control[readonly]{cursor:pointer;background:#fffdf7}
 .voice-button[aria-pressed=true]{background:var(--lime);color:var(--ink)}.food-number{font-size:.78rem;color:var(--muted)}
 #food-voice{margin:2px 8px 8px 0}.recipe-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
 .recipe{padding:0}.recipe summary{display:flex;align-items:center;gap:10px;padding:16px;cursor:pointer;list-style:none}
-.recipe summary::-webkit-details-marker{display:none}.recipe summary::after{content:'ï¼‹';margin-left:auto}.recipe[open] summary::after{content:'âˆ’'}
+.recipe summary::-webkit-details-marker{display:none}.recipe summary::after{content:'＋';margin-left:auto}.recipe[open] summary::after{content:'−'}
 .recipe-number{padding:4px 8px;background:#e5edd5;border-radius:12px;font-size:.8rem}.recipe summary small{display:block;color:var(--muted)}
 .recipe-body{border-top:1px solid var(--line);padding:14px 16px}.recipe-body h3{margin:.7rem 0 .25rem}.recipe-body ol{padding-left:1.3rem}
 .recipe-ingredients{padding:0;margin:0;list-style:none}.recipe-ingredients li{display:flex;justify-content:space-between;gap:.5rem}.recipe-ingredients strong{white-space:nowrap}
@@ -334,4 +334,3 @@ input.date-control[readonly]{cursor:pointer;background:#fffdf7}
 .barcode-row{display:flex;gap:8px;align-items:stretch}
 .barcode-row input{flex:1}
 @media print{header,#intake-reminder,.actions,.export-row,.water-actions,button{display:none!important}body{background:#fff;color:#000}}
-
