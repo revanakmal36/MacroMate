@@ -1,4 +1,4 @@
-"""Shared food catalog validation, duplicate prevention, and automatic deduplication."""
+"""Shared global food catalog (identical across users) + per-user non-duplicate AI photo estimates."""
 import re
 from collections import defaultdict
 
@@ -29,10 +29,8 @@ def validate_nutrition_plausibility(
         raise ValueError(
             "Total karbohidrat + protein + lemak per 100 g tidak boleh melebihi 100 g. Periksa kembali label gizi."
         )
-    if fiber_g is not None and fiber_g > carbs_g + 5.0 and carbs_g > 0:
-        # Allow minor fiber/net-carb label variations, reject extreme mismatches
-        if fiber_g > 100.0:
-            raise ValueError("Nilai serat per 100 g tidak valid.")
+    if fiber_g is not None and fiber_g > 100.0:
+        raise ValueError("Nilai serat per 100 g tidak valid.")
     expected = 4.0 * carbs_g + 4.0 * protein_g + 9.0 * fat_g
     if calories > 60.0 and expected == 0.0:
         raise ValueError("Nilai makronutrien (karbo, protein, lemak) tidak boleh semuanya 0 jika kalori > 60 kkal.")
@@ -74,17 +72,32 @@ def validity_score(row: dict) -> tuple[float, int, str]:
         elif diff > max(150.0, 0.50 * expected):
             score -= 25.0
 
-    # Prefer global/built-in catalog entries over user-scoped ones on tie.
     is_global = 1 if row.get("created_by_user_id") is None else 0
     return (score, is_global, str(row.get("id", "")))
 
 
 def find_existing_food(c, name: str) -> dict | None:
-    """Find an existing food in the global catalog matching the normalized name."""
+    """Find an existing non-AI food in the shared global catalog matching the normalized name."""
     target = normalize_food_name(name)
     if not target:
         return None
-    rows = c.all("SELECT * FROM foods WHERE created_by_user_id IS NULL OR source != 'ai_estimate'")
+    rows = c.all("SELECT * FROM foods WHERE source != 'ai_estimate'")
+    matches = [r for r in rows if normalize_food_name(r["name"]) == target]
+    if not matches:
+        return None
+    matches.sort(key=validity_score, reverse=True)
+    return matches[0]
+
+
+def find_user_ai_estimate(c, user_id: str, name: str) -> dict | None:
+    """Find an existing AI photo estimate for the same user & normalized food name to prevent duplicates."""
+    target = normalize_food_name(name)
+    if not target:
+        return None
+    rows = c.all(
+        "SELECT * FROM foods WHERE source = 'ai_estimate' AND created_by_user_id = ?",
+        (user_id,),
+    )
     matches = [r for r in rows if normalize_food_name(r["name"]) == target]
     if not matches:
         return None
@@ -94,30 +107,65 @@ def find_existing_food(c, name: str) -> dict | None:
 
 def deduplicate_foods(c) -> dict:
     """
-    Find duplicate food entries (same normalized name), keep the single most valid
-    entry based on source authority + nutritional consistency, re-point meal_log_items
-    so no user history is lost, and delete duplicate rows.
+    1. Promote all non-AI foods to the shared global catalog (created_by_user_id = NULL)
+       so every user sees the exact same catalog.
+    2. Deduplicate global non-AI foods by normalized name, keeping the single most valid entry.
+    3. Keep AI photo estimates (source='ai_estimate') scoped per user (different users may differ),
+       but eliminate duplicate scans of the same menu for the same user (and replace any AI estimate
+       that already has an official global catalog entry).
     """
+    # Ensure all non-AI catalog items are globally shared across every user.
+    c.run("UPDATE foods SET created_by_user_id=NULL WHERE source!='ai_estimate' AND created_by_user_id IS NOT NULL")
+
     rows = c.all("SELECT * FROM foods")
-    groups: dict[str, list[dict]] = defaultdict(list)
+    global_groups: dict[str, list[dict]] = defaultdict(list)
+    ai_groups: dict[tuple[str | None, str], list[dict]] = defaultdict(list)
+
     for row in rows:
         key = normalize_food_name(row["name"])
-        if key:
-            groups[key].append(row)
+        if not key:
+            continue
+        if row["source"] == "ai_estimate":
+            ai_groups[(row["created_by_user_id"], key)].append(row)
+        else:
+            global_groups[key].append(row)
 
     removed = 0
     merged_groups = 0
-    for key, items in groups.items():
-        if len(items) <= 1:
-            continue
+    global_winners: dict[str, dict] = {}
+
+    # Deduplicate shared global catalog
+    for key, items in global_groups.items():
         items.sort(key=validity_score, reverse=True)
         winner = items[0]
-        losers = items[1:]
-        merged_groups += 1
-        for loser in losers:
-            c.run("UPDATE meal_log_items SET food_id=? WHERE food_id=?", (winner["id"], loser["id"]))
-            c.run("DELETE FROM user_hidden_foods WHERE food_id=?", (loser["id"],))
-            c.run("DELETE FROM foods WHERE id=?", (loser["id"],))
-            removed += 1
+        global_winners[key] = winner
+        if len(items) > 1:
+            merged_groups += 1
+            for loser in items[1:]:
+                c.run("UPDATE meal_log_items SET food_id=? WHERE food_id=?", (winner["id"], loser["id"]))
+                c.run("DELETE FROM user_hidden_foods WHERE food_id=?", (loser["id"],))
+                c.run("DELETE FROM foods WHERE id=?", (loser["id"],))
+                removed += 1
+
+    # Deduplicate per-user AI photo estimates (keep separate across different users, no duplicates per user)
+    for (uid_owner, key), items in ai_groups.items():
+        if key in global_winners:
+            # Official global catalog already has this food: point history to global entry & remove AI duplicate.
+            winner = global_winners[key]
+            merged_groups += 1
+            for loser in items:
+                c.run("UPDATE meal_log_items SET food_id=? WHERE food_id=?", (winner["id"], loser["id"]))
+                c.run("DELETE FROM user_hidden_foods WHERE food_id=?", (loser["id"],))
+                c.run("DELETE FROM foods WHERE id=?", (loser["id"],))
+                removed += 1
+        elif len(items) > 1:
+            items.sort(key=validity_score, reverse=True)
+            winner = items[0]
+            merged_groups += 1
+            for loser in items[1:]:
+                c.run("UPDATE meal_log_items SET food_id=? WHERE food_id=?", (winner["id"], loser["id"]))
+                c.run("DELETE FROM user_hidden_foods WHERE food_id=?", (loser["id"],))
+                c.run("DELETE FROM foods WHERE id=?", (loser["id"],))
+                removed += 1
 
     return {"merged_groups": merged_groups, "removed_duplicates": removed}

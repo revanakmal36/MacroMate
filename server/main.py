@@ -773,20 +773,19 @@ def match(c, item, user):
                 food = reference.index()[0][ref_id]
                 break
     if not food:
+        food = catalog.find_existing_food(c, item.item_name)
+    if not food:
         method = item.cooking_method.strip().lower()
-        food = c.one(
-            """SELECT * FROM foods WHERE lower(name)=? AND created_by_user_id=?
-               AND (source!='ai_estimate' OR source_ref=?) ORDER BY source DESC LIMIT 1""",
-            (name, user, method),
-        )
+        food = catalog.find_user_ai_estimate(c, user, item.item_name)
         if not food:
-            fid = str(uuid5(NAMESPACE_URL, json.dumps([user, name, method])))
+            norm_key = catalog.normalize_food_name(item.item_name) or name
+            fid = str(uuid5(NAMESPACE_URL, json.dumps(["ai", user, norm_key])))
             estimate = item.per_100g
             c.run(
                 """INSERT INTO foods(id,name,source,source_ref,created_by_user_id,calories,carbs_g,protein_g,fat_g,fiber_g)
                    VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING""",
                 (
-                    fid, item.item_name, "ai_estimate", method, user,
+                    fid, item.item_name.strip(), "ai_estimate", method, user,
                     estimate.calories, estimate.carbs_g, estimate.protein_g, estimate.fat_g, estimate.fiber_g,
                 ),
             )
