@@ -9,10 +9,8 @@ from pydantic import BaseModel
 import httpx
 from PIL import Image, ImageOps, UnidentifiedImageError
 from fastapi import HTTPException
-from . import gemini
 from .db import DATA, HOSTED
 from .models import VisionResult
-from .groq_client import VISION_MODELS, completion, json_content
 
 
 def configured_providers() -> list[str]:
@@ -69,9 +67,6 @@ async def groq_result_async(image, prompt=PROMPT, schema=VisionResult):
         {"type": "text", "text": instruction},
         {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(image).decode()}},
     ]
-    raw = completion({"model": model_name(), "messages": [{"role": "user", "content": content}],
-                      "response_format": {"type":"json_object"}, "temperature":0,
-                      "max_completion_tokens":2000}, photo=True)
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(55, connect=5)) as client:
             response = await client.post(

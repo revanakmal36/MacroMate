@@ -226,8 +226,7 @@ def refresh(body: Refresh):
 
 
 @router.post("/logout")
-def logout(response: Response, data=Depends(claims)):
-    response.delete_cookie(COOKIE, path=COOKIE_PATH, secure=True, httponly=True, samesite="strict")
+def logout(data=Depends(claims)):
     with db(True) as c:
         c.run("DELETE FROM sessions WHERE id=? AND user_id=?", (data["sid"], data["sub"]))
     return {"ok": True}

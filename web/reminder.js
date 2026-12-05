@@ -1,4 +1,3 @@
-import {confirmAction} from './confirm-actions.js';
 import {lang,tr} from './language.js?v=menu-2';
 import {api,esc,fmt,session} from './core.js?v=menu-2';
 import {words} from './voice.js?v=menu-2';
@@ -8,7 +7,7 @@ const prefKey=id=>'macromate-device-reminder-'+id;
 function syncNative(at){
  window.ReactNativeWebView?.postMessage(JSON.stringify({action:'sync-reminder',at,language:lang}));
 }
-export function askDevice(){
+function askDevice(){
  return new Promise(resolve=>{
   const request=Array.from(crypto.getRandomValues(new Uint32Array(2))).join('-');
   const finish=granted=>{clearTimeout(timer);window.removeEventListener('macromate-reminder-permission',reply);resolve(granted)};
@@ -36,7 +35,7 @@ export async function refreshReminder(){
   el.dataset.content=html;el.innerHTML=html;el.hidden=false;
   el.querySelector('button').onclick=async ev=>{
    ev.target.disabled=true;
-   try{if(!await confirmAction('Tutup pengingat untuk hari ini?','Dismiss the reminder for today?','Tutup','Dismiss')){ev.target.disabled=false;return}await api('/reminders/dismiss','POST');await refreshReminder()}catch(err){ev.target.disabled=false;el.querySelector('p').textContent=err.message}
+   try{await api('/reminders/dismiss','POST');await refreshReminder()}catch(err){ev.target.disabled=false;el.querySelector('p').textContent=err.message}
   };
  }catch{if(run===generation)clear()}
 }
@@ -47,13 +46,12 @@ export async function reminderSettings(container){
  <label class="check"><input type="checkbox" name="enabled" ${enabled?'checked':''}>${words('Tampilkan pengingat di aplikasi','Show an in-app reminder')}</label>
  <label class="field">${words('Mulai pukul (WIB)','Starting time (Jakarta)')}<input type="time" name="at_time" required value="${esc(at_time)}"></label>
  ${window.ReactNativeWebView?`<label class="check"><input type="checkbox" name="device" ${localStorage.getItem(prefKey(owner))==='yes'?'checked':''}>${words('Jadwalkan juga notifikasi di ponsel ini','Also schedule a notification on this phone')}</label><p class="fine">${words('Buka aplikasi sebelum jam pengingat setiap hari. Ponsel menggunakan catatan terakhir yang disinkronkan saat menentukan jadwal hari itu.','Open the app before the reminder time each day. The phone uses the last synced log to schedule that day’s reminder.')}</p>`:''}
- <p class="fine">${words('Pengingat muncul saat VibeFuel terbuka dan asupan yang tercatat masih di bawah target.','Reminders appear while VibeFuel is open if logged intake is below target.')}</p><button class="ghost" type="submit">${words('Simpan pengingat','Save reminder')}</button><p role="status"></p></form>`;
+ <p class="fine">${words('Pengingat muncul saat MacroMate terbuka dan asupan yang tercatat masih di bawah target.','Reminders appear while MacroMate is open if logged intake is below target.')}</p><button class="ghost" type="submit">${words('Simpan pengingat','Save reminder')}</button><p role="status"></p></form>`;
  const form=container.querySelector('form');
  form.onsubmit=async e=>{
   e.preventDefault();const b=form.querySelector('button');b.disabled=true;
   const wanted=Boolean(form.enabled.checked&&form.elements.namedItem('device')?.checked);
   try{
-   if(!await confirmAction('Simpan pengaturan pengingat ini?','Save these reminder settings?','Simpan','Save'))return;
    const device=form.elements.namedItem('device');
    let granted=device?.checked;
    if(granted&&form.enabled.checked&&localStorage.getItem(prefKey(owner))!=='yes')granted=await askDevice();

@@ -1,8 +1,7 @@
-import {confirmAction} from './confirm-actions.js';
 import {lang,tr} from './language.js?v=menu-2';
 import {api,esc,fmt,meals,nutrientText,select,today} from './core.js?v=menu-2';
 import {bindVoice,choiceNumber,words} from './voice.js?v=menu-2';
-import {openRecipe} from './log.js?v=gemini-1';
+import {openRecipe} from './log.js?v=menu-2';
 
 export function plannerScreen(root,profile,onSave){
  if(!profile.biometrics){
@@ -15,37 +14,8 @@ export function plannerScreen(root,profile,onSave){
  <label class="field">${words('Menu apa yang kamu inginkan?','What would you like to eat?')}<input name="question" maxlength="180" placeholder="${words('Misalnya, makan siang dengan tempe','For example, lunch with tempeh')}"></label>
  <div class="actions"><button class="btn" type="submit">${words('Cari menu','Find meals')}</button><button class="ghost voice-button" type="button" id="menu-voice" aria-pressed="false">${words('Gunakan suara','Use voice')}</button></div>
  <p class="fine">${words('Ucapkan nama bahan atau “pilih nomor dua” untuk membuka resep dari daftar.','Say an ingredient or “choose number two” to open a recipe from the list.')}</p><p class="voice-status" role="status"></p></form>
- <details class="card"><summary>${words('Menu saya · tambah manual','My menus · add manually')}</summary>
- <form id="manual-menu" class="planner-form"><label class="field">${words('Nama menu','Menu name')}<input name="title" required maxlength="100"></label>
- <label class="field">${words('Bahan dan porsi (opsional)','Ingredients and portions (optional)')}<textarea name="ingredients" maxlength="2000"></textarea></label>
- <label class="field">${words('Cara membuat (opsional)','Method (optional)')}<textarea name="method" maxlength="3000"></textarea></label>
- <button class="btn">${words('Simpan menu','Save menu')}</button></form><p role="status" id="personal-status"></p><div id="personal-list"></div></details>
  <p id="menu-info" role="status"></p><div id="recipe-list" class="recipe-grid"></div><a class="science-link" href="#sains">${tr('Dasar ilmiah')} ↗</a></section>`;
  const form=root.querySelector('form'),list=root.querySelector('#recipe-list'),info=root.querySelector('#menu-info');
- const personal=root.querySelector('#manual-menu'), saved=root.querySelector('#personal-list'), status=root.querySelector('#personal-status');
- function displayMenus(rows){
-  saved.replaceChildren();
-  for(const row of rows){
-   const details=document.createElement('details'),title=document.createElement('summary');
-   title.textContent=row.title;details.append(title);
-   for(const value of [row.ingredients,row.method].filter(Boolean)){
-    const p=document.createElement('p');p.style.whiteSpace='pre-wrap';p.textContent=value;details.append(p);
-   }
-   saved.append(details);
-  }
- }
- const initial=api('/menu/personal').then(displayMenus).catch(e=>status.textContent=e.message);
- personal.onsubmit=async event=>{
-  event.preventDefault();const button=personal.querySelector('button');if(button.disabled)return;
-  button.disabled=true;
-  try{
-   if(!await confirmAction('Tambahkan menu ini ke Menu Saya?','Add this menu to My menus?','Tambahkan','Add'))return;
-   await initial;
-   const menu=await api('/menu/personal','POST',Object.fromEntries(new FormData(personal)));
-   displayMenus([menu]);personal.reset();status.textContent=words('Menu tersimpan.','Menu saved.');
-   displayMenus(await api('/menu/personal'));
-  }catch(e){status.textContent=e.message}finally{button.disabled=false}
- };
  let recipes=[],selectedMeal='lunch',seq=0;
  function choose(index){
   const card=list.querySelectorAll('details')[index];

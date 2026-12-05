@@ -144,10 +144,6 @@ class PhotoDensity(Density):
     fiber_g: float = Field(ge=0, le=100)
 
 
-class PhotoDensity(Density):
-    fiber_g: float = Field(ge=0, le=100)
-
-
 class Detection(Model):
     per_100g: PhotoDensity
     search_en: str = Field(default="", max_length=100)
