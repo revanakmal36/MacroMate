@@ -811,6 +811,7 @@ async def scan(
     logged_date: date = Form(...),
     share_with_groq: bool = Form(False),
     share_with_ai: bool = Form(False),
+    food_hint: str = Form(""),
     user=user_dep,
 ):
     active_prov = vision.provider()
@@ -837,7 +838,7 @@ async def scan(
                 raise HTTPException(429, "Kuota pemindaian harian sudah tercapai.")
     key = None
     try:
-        items = await vision.detect_async(image)
+        items = await vision.detect_async(image, food_hint=food_hint)
         mid = uid()
         if not vision.HOSTED or os.getenv("S3_BUCKET"):
             key = f"{user}/{mid}.jpg"
