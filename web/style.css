@@ -171,10 +171,25 @@ nav:not(:empty){position:fixed;bottom:0;left:0;right:0;z-index:5;justify-content
 input.date-control[readonly]{cursor:pointer;background:#fffdf7}
 @media(prefers-reduced-motion:reduce){.flatpickr-calendar,.flatpickr-calendar *{animation:none!important;transition:none!important}}
 
+/* Reserve space for the month and year controls and both navigation arrows. */
+.flatpickr-months .flatpickr-month{
+ position:relative;height:48px;
+}
+.flatpickr-months .flatpickr-current-month{
+ inset:0 36px;width:auto;height:100%;padding:0;
+ display:flex;align-items:center;justify-content:center;gap:4px;
+ font-size:1rem;line-height:normal;
+}
+.flatpickr-months .flatpickr-prev-month,
+.flatpickr-months .flatpickr-next-month{
+ display:grid;place-items:center;width:36px;height:48px;padding:0;
+}
 .flatpickr-current-month .numInputWrapper[hidden]{display:none}
+.flatpickr-current-month .flatpickr-monthDropdown-months,
 .flatpickr-current-month .journal-year-picker{
- width:auto;padding:0 2px;margin-left:4px;border:0;border-radius:4px;
- background:transparent;color:inherit;font:inherit;cursor:pointer
+ flex:0 0 auto;width:auto;min-height:32px;margin:0;padding:2px;
+ border:0;border-radius:4px;background:transparent;color:inherit;
+ font:inherit;cursor:pointer;
 }
 
 .header-tools,.languages button{display:flex;align-items:center;gap:10px}
@@ -210,3 +225,66 @@ input.date-control[readonly]{cursor:pointer;background:#fffdf7}
 @media(max-width:640px){.recipe-grid{grid-template-columns:1fr}#intake-reminder{margin:10px 12px;align-items:flex-start}#intake-reminder .link{max-width:85px}.scan-facts dt{font-size:.68rem}.scan-panel{padding:12px}}
 .extra-ingredients{border-block:1px solid var(--line);margin:12px 0;padding:9px 0}.extra-ingredients summary{cursor:pointer;font-weight:700;color:var(--ink)}
 .scan-card{position:relative}.scan-frame:not([hidden])+.scan-panel .scan-facts div:first-child{position:absolute;top:12px;right:12px;display:grid;justify-items:end;padding:7px 12px;background:#183324ed;box-shadow:0 2px 8px #0003;border:1px solid #ffffff55}
+
+
+/* === Dark Mode & Fitur v2 === */
+:root[data-theme="dark"]{
+  --ink:#e6efe9;
+  --ink2:#d9f0a3;
+  --muted:#9bb0a4;
+  --paper:#121b17;
+  --card:#1a2621;
+  --line:#2d3f37;
+  --lime:#4b6b28;
+  --orange:#d98a4a;
+  --rose:#a66c65;
+  color-scheme:dark;
+}
+:root[data-theme="dark"] .btn{background:#7cb342;color:#0f1914}
+:root[data-theme="dark"] .btn:hover{background:#94c958}
+:root[data-theme="dark"] .ghost:hover,:root[data-theme="dark"] .icon:hover{background:#24352e}
+:root[data-theme="dark"] input:not([type=checkbox]),:root[data-theme="dark"] select,:root[data-theme="dark"] textarea{background:#14201b;border-color:#354a41;color:var(--ink)}
+:root[data-theme="dark"] input.date-control[readonly]{background:#14201b;color:var(--ink)}
+:root[data-theme="dark"] dialog,:root[data-theme="dark"] #modal{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+:root[data-theme="dark"] #language-options{background:var(--card);box-shadow:0 8px 24px #0008}
+:root[data-theme="dark"] #language-options button[aria-pressed=true]{background:#253830}
+:root[data-theme="dark"] .poster{background:#162920;border:1px solid var(--line)}
+:root[data-theme="dark"] .scan-card,:root[data-theme="dark"] #intake-reminder,:root[data-theme="dark"] .recipe-number{background:#21312a}
+:root[data-theme="dark"] .flatpickr-calendar{background:#1a2621;border-color:#2d3f37;color:#e6efe9}
+:root[data-theme="dark"] .flatpickr-day{color:#e6efe9}
+:root[data-theme="dark"] .flatpickr-day:hover{background:#293c34;border-color:#293c34}
+:root[data-theme="dark"] .flatpickr-day.selected{background:#7cb342;border-color:#7cb342;color:#0f1914}
+:root[data-theme="dark"] .flatpickr-months .flatpickr-month,:root[data-theme="dark"] .flatpickr-weekdays,:root[data-theme="dark"] span.flatpickr-weekday{color:#d0e0d6;fill:#d0e0d6}
+:root[data-theme="dark"] .badge{background:#24382f;color:#d9f0a3}
+:root[data-theme="dark"] .tile{background:#24352e}
+:root[data-theme="dark"] .track{background:#26362f}
+:root[data-theme="dark"] .ring{background:conic-gradient(#7cb342 var(--pct),#26362f 0)}
+:root[data-theme="dark"] .ring:after{background:var(--card)}
+:root[data-theme="dark"] .draft{background:#24332c;border-color:#33493f}
+:root[data-theme="dark"] #notice{background:#7cb342;color:#0f1914}
+
+#theme-toggle{font-size:1.1rem;line-height:1}
+.water-card{margin-top:14px}
+.water-bar{height:10px;background:var(--line);border-radius:99px;overflow:hidden;margin:10px 0}
+.water-bar i{display:block;height:100%;background:#4a9ed6;border-radius:99px;transition:width .25s ease}
+.water-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.water-actions button{padding:7px 13px;font-size:.82rem}
+.weekly-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0;font-size:.84rem}
+.weekly-stats div{padding:8px 10px;border:1px solid var(--line);border-radius:12px}
+.weekly-stats strong{display:block;font-size:1.05rem}
+.export-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.export-row button{padding:8px 14px;font-size:.82rem}
+.result-actions{display:flex;align-items:center;gap:6px;flex:none}
+.icon.danger{color:#c0392b;border-color:#e5b5b0;font-size:1rem}
+:root[data-theme="dark"] .icon.danger{color:#ff8a80;border-color:#613633}
+.template-chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:99px;border:1px solid var(--line);background:var(--card);font-size:.82rem}
+.chip button{border:0;background:transparent;padding:0;font-weight:700;cursor:pointer}
+.workout-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin:16px 0}
+.workout-card{display:flex;flex-direction:column;gap:8px}
+.workout-meta{display:flex;flex-wrap:wrap;gap:8px;font-size:.8rem;color:var(--muted)}
+.security-card{margin-top:18px}
+.meal-actions{display:flex;gap:10px;align-items:center}
+.barcode-row{display:flex;gap:8px;align-items:stretch}
+.barcode-row input{flex:1}
+@media print{header,#intake-reminder,.actions,.export-row,.water-actions,button{display:none!important}body{background:#fff;color:#000}}

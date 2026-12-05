@@ -1,26 +1,61 @@
+import csv
+import io
 import json
 import os
+import re
 from contextlib import asynccontextmanager
 from uuid import uuid5, NAMESPACE_URL
 from datetime import date, datetime, timedelta
 from typing import Literal
-from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
+import httpx
+from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import Response
-from . import auth, vision, reference, local_names, recipes
-from .db import db, init, uid, ROOT
-from .models import Biometrics, ProfileEdit, Food, Meal, MealType, ReminderSettings
+from . import auth, vision, reference, local_names, recipes, workouts
+from .db import HOSTED, close_pool, db, init, uid, ROOT
+from .models import (
+    Biometrics,
+    DuplicateMeal,
+    Food,
+    Meal,
+    MealTemplateCreate,
+    MealType,
+    ProfileEdit,
+    ReminderSettings,
+    WaterEntry,
+)
 from .nutrition import calculate, today, NUTRIENTS, REFERENCES, WIB
+
 
 @asynccontextmanager
 async def lifespan(app):
     init()
-    yield
+    try:
+        yield
+    finally:
+        close_pool()
 
-app=FastAPI(title="MacroMate • API jurnal gizi",version="1.0.0",lifespan=lifespan)
-api=APIRouter(prefix="/api/v1")
+
+app = FastAPI(title="MacroMate • API jurnal gizi", version="2.0.0", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(self), microphone=(self), geolocation=()")
+    if HOSTED:
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return response
+
+
+api = APIRouter(prefix="/api/v1")
 api.include_router(auth.router)
-user_dep=Depends(auth.current)
+from .chat import router as chat_router
+api.include_router(chat_router)
+user_dep = Depends(auth.current)
 
 
 @app.get("/healthz", include_in_schema=False)
@@ -29,384 +64,901 @@ def health():
 
 
 def checked_day(day):
-    if day>today():
-        raise HTTPException(422,"Tanggal pencatatan belum tiba.")
+    if day > today():
+        raise HTTPException(422, "Tanggal pencatatan belum tiba.")
     return str(day)
 
 
 def target_view(row):
     if not row:
         return None
-    return dict(target_id=row["id"],age_calculated=row["age_calculated"],
-        effective_date=row["effective_date"],age_guardrail_warning=None,
-        energy={k:row[k] for k in ("bmr_kcal","tdee_kcal","target_calories","activity_multiplier")},
-        macronutrients={k:row[k] for k in NUTRIENTS[1:]},
-        scientific_metadata=dict(accuracy_label="Berbasis Jurnal Ilmiah",bmr_formula=row["bmr_formula_ref"],
-             macro_standard=row["macro_standard_ref"],dois=json.loads(row["scientific_dois"])))
+    return dict(
+        target_id=row["id"],
+        age_calculated=row["age_calculated"],
+        effective_date=row["effective_date"],
+        age_guardrail_warning=None,
+        energy={k: row[k] for k in ("bmr_kcal", "tdee_kcal", "target_calories", "activity_multiplier")},
+        macronutrients={k: row[k] for k in NUTRIENTS[1:]},
+        scientific_metadata=dict(
+            accuracy_label="Berbasis Jurnal Ilmiah",
+            bmr_formula=row["bmr_formula_ref"],
+            macro_standard=row["macro_standard_ref"],
+            dois=json.loads(row["scientific_dois"]),
+        ),
+    )
 
 
 @api.get("/profile")
 def profile(user=user_dep):
     with db() as c:
-        return dict(scan_provider=vision.provider(), user=c.one("SELECT email,birth_date,gender,display_name FROM users WHERE id=?",(user,)),
-                    biometrics=c.one("""SELECT b.* FROM user_biometrics b JOIN daily_targets t
-                        ON t.biometric_id=b.id WHERE t.user_id=? AND t.is_active=1""",(user,)))
+        return dict(
+            scan_provider=vision.provider(),
+            user=c.one("SELECT email,birth_date,gender,display_name FROM users WHERE id=?", (user,)),
+            biometrics=c.one(
+                """SELECT b.* FROM user_biometrics b JOIN daily_targets t
+                   ON t.biometric_id=b.id WHERE t.user_id=? AND t.is_active=1""",
+                (user,),
+            ),
+        )
 
 
-@api.post("/biometrics",status_code=201)
-def biometrics(body:Biometrics,user=user_dep):
+@api.post("/biometrics", status_code=201)
+def biometrics(body: Biometrics, user=user_dep):
     with db(True) as c:
         c.lock_user(user)
-        return save_target(c,user,body)
+        return save_target(c, user, body)
 
 
 @api.put("/profile")
-def edit_profile(body:ProfileEdit,user=user_dep):
+def edit_profile(body: ProfileEdit, user=user_dep):
     with db(True) as c:
         c.lock_user(user)
-        c.run("UPDATE users SET display_name=?,birth_date=?,gender=? WHERE id=?",
-              (body.display_name,str(body.birth_date),body.gender,user))
-        bio=Biometrics(**body.model_dump(include=set(Biometrics.model_fields)))
-        return save_target(c,user,bio)
+        c.run(
+            "UPDATE users SET display_name=?,birth_date=?,gender=? WHERE id=?",
+            (body.display_name, str(body.birth_date), body.gender, user),
+        )
+        bio = Biometrics(**body.model_dump(include=set(Biometrics.model_fields)))
+        return save_target(c, user, bio)
 
 
-def save_target(c,user,body):
-    person=c.one("SELECT gender,birth_date FROM users WHERE id=?",(user,))
-    day=today()
-    out=calculate(person,body,day)
-    bid,tid=uid(),uid()
-    c.run("""INSERT INTO user_biometrics(id,user_id,weight_kg,height_cm,activity_level,goal_type,macro_mode)
-             VALUES(?,?,?,?,?,?,?)""",(bid,user,*body.model_dump().values()))
-    revision=c.one("SELECT COALESCE(MAX(revision),0)+1 AS n FROM daily_targets WHERE user_id=?",(user,))["n"]
-    c.run("UPDATE daily_targets SET is_active=0 WHERE user_id=? AND is_active=1",(user,))
-    record=dict(id=tid,user_id=user,biometric_id=bid,effective_date=str(day),revision=revision,is_active=1,
-                **out)
-    record["scientific_dois"]=json.dumps(out["scientific_dois"])
-    c.run(f"INSERT INTO daily_targets({','.join(record)}) VALUES({','.join('?' for _ in record)})",
-          tuple(record.values()))
+def save_target(c, user, body):
+    person = c.one("SELECT gender,birth_date FROM users WHERE id=?", (user,))
+    day = today()
+    out = calculate(person, body, day)
+    bid, tid = uid(), uid()
+    c.run(
+        """INSERT INTO user_biometrics(id,user_id,weight_kg,height_cm,activity_level,goal_type,macro_mode)
+           VALUES(?,?,?,?,?,?,?)""",
+        (bid, user, *body.model_dump().values()),
+    )
+    revision = c.one("SELECT COALESCE(MAX(revision),0)+1 AS n FROM daily_targets WHERE user_id=?", (user,))["n"]
+    c.run("UPDATE daily_targets SET is_active=0 WHERE user_id=? AND is_active=1", (user,))
+    record = dict(
+        id=tid,
+        user_id=user,
+        biometric_id=bid,
+        effective_date=str(day),
+        revision=revision,
+        is_active=1,
+        **out,
+    )
+    record["scientific_dois"] = json.dumps(out["scientific_dois"])
+    c.run(
+        f"INSERT INTO daily_targets({','.join(record)}) VALUES({','.join('?' for _ in record)})",
+        tuple(record.values()),
+    )
     return target_view(record)
 
 
 @api.get("/targets/active")
 def active(user=user_dep):
     with db() as c:
-        return target_view(c.one("SELECT * FROM daily_targets WHERE user_id=? AND is_active=1",(user,)))
+        return target_view(c.one("SELECT * FROM daily_targets WHERE user_id=? AND is_active=1", (user,)))
 
 
 @api.get("/references/scientific")
 def references(user=user_dep):
-    return [dict(author=a,topic=t,url="https://doi.org/"+d) for a,t,d in REFERENCES]
+    return [dict(author=a, topic=t, url="https://doi.org/" + d) for a, t, d in REFERENCES]
+
+
+@api.get("/workouts/recommendations")
+def workout_recommendations(language: Literal["id", "en"] = "id", user=user_dep):
+    with db() as c:
+        prof = c.one(
+            """SELECT b.*, u.birth_date, u.gender FROM daily_targets t
+               JOIN user_biometrics b ON b.id=t.biometric_id JOIN users u ON u.id=t.user_id
+               WHERE t.user_id=? AND t.is_active=1""",
+            (user,),
+        )
+    if not prof:
+        raise HTTPException(409, "Lengkapi profil untuk mendapatkan saran olahraga.")
+    return workouts.recommend_workouts(prof, language)
 
 
 @api.get("/menu/recommendations")
-def menu(q:str=Query("", max_length=180), goal:Literal["lose","maintain","gain"]|None=None,
-         meal:MealType="lunch", language:Literal["id","en"]="id", user=user_dep):
+def menu(
+    q: str = Query("", max_length=180),
+    goal: Literal["lose", "maintain", "gain"] | None = None,
+    meal: MealType = "lunch",
+    language: Literal["id", "en"] = "id",
+    user=user_dep,
+):
     with db() as c:
-        profile=c.one("""SELECT b.*,u.birth_date,u.gender FROM daily_targets t
-                         JOIN user_biometrics b ON b.id=t.biometric_id JOIN users u ON u.id=t.user_id
-                         WHERE t.user_id=? AND t.is_active=1""",(user,))
-        if not profile:
-            raise HTTPException(409,"Lengkapi profil untuk mendapatkan rekomendasi menu.")
-        goal,meal,include,exclude,unknown,query=recipes.parse_request(q,goal or profile["goal_type"],meal)
-        bio=Biometrics(**{k:profile[k] for k in Biometrics.model_fields}).model_copy(update={"goal_type":goal})
-        target=calculate(profile,bio,today())
-        result=[] if unknown else recipes.recommend(c,target,meal,include,exclude,query,language)
-        return dict(goal=goal,meal=meal,target_kcal=target["target_calories"],
-                    share=recipes.SHARE[meal],recipes=result,unknown_terms=sorted(unknown))
+        prof = c.one(
+            """SELECT b.*,u.birth_date,u.gender FROM daily_targets t
+               JOIN user_biometrics b ON b.id=t.biometric_id JOIN users u ON u.id=t.user_id
+               WHERE t.user_id=? AND t.is_active=1""",
+            (user,),
+        )
+        if not prof:
+            raise HTTPException(409, "Lengkapi profil untuk mendapatkan rekomendasi menu.")
+        goal, meal, include, exclude, unknown, query = recipes.parse_request(q, goal or prof["goal_type"], meal)
+        bio = Biometrics(**{k: prof[k] for k in Biometrics.model_fields}).model_copy(update={"goal_type": goal})
+        target = calculate(prof, bio, today())
+        result = [] if unknown else recipes.recommend(c, target, meal, include, exclude, query, language)
+        return dict(
+            goal=goal,
+            meal=meal,
+            target_kcal=target["target_calories"],
+            share=recipes.SHARE[meal],
+            recipes=result,
+            unknown_terms=sorted(unknown),
+        )
 
 
 @api.get("/foods/search")
-def search(q:str=Query("",max_length=100),user=user_dep):
+def search(q: str = Query("", max_length=100), user=user_dep):
+    term = q.strip().lower()
     with db() as c:
-        return c.all("""SELECT * FROM foods WHERE (created_by_user_id IS NULL OR created_by_user_id=?)
-                        AND NOT (source='tkpi_kemenkes' AND id IN ('DR007','DR018')) AND lower(name) LIKE ? ORDER BY name LIMIT 75""",(user,"%"+q.strip().lower()+"%"))
+        return c.all(
+            """SELECT f.* FROM foods f
+               WHERE (f.created_by_user_id IS NULL OR f.created_by_user_id=?)
+                 AND NOT (f.source='tkpi_kemenkes' AND f.id IN ('DR007','DR018'))
+                 AND NOT EXISTS (
+                     SELECT 1 FROM user_hidden_foods h WHERE h.user_id=? AND h.food_id=f.id
+                 )
+                 AND lower(f.name) LIKE ?
+               ORDER BY CASE WHEN lower(f.name)=? THEN 0 WHEN lower(f.name) LIKE ? THEN 1 ELSE 2 END, f.name
+               LIMIT 100""",
+            (user, user, "%" + term + "%", term, term + "%"),
+        )
+
+
+@api.get("/foods/hidden")
+def list_hidden_foods(user=user_dep):
+    with db() as c:
+        return c.all(
+            """SELECT f.* FROM foods f JOIN user_hidden_foods h ON h.food_id=f.id
+               WHERE h.user_id=? ORDER BY f.name""",
+            (user,),
+        )
+
+
+@api.delete("/foods/{fid}")
+def delete_food(fid: str, user=user_dep):
+    with db(True) as c:
+        food = c.one(
+            "SELECT id, created_by_user_id FROM foods WHERE id=? AND (created_by_user_id IS NULL OR created_by_user_id=?)",
+            (fid, user),
+        )
+        if not food:
+            raise HTTPException(404, "Makanan tidak ditemukan di katalog.")
+        if food["created_by_user_id"] == user:
+            c.run("UPDATE meal_log_items SET food_id=NULL WHERE food_id=?", (fid,))
+            c.run("DELETE FROM foods WHERE id=? AND created_by_user_id=?", (fid, user))
+            return {"ok": True, "mode": "deleted"}
+        # Built-in catalog item: hide per-user so other accounts remain unaffected.
+        c.run(
+            "INSERT INTO user_hidden_foods(user_id, food_id) VALUES(?,?) ON CONFLICT(user_id, food_id) DO NOTHING",
+            (user, fid),
+        )
+        return {"ok": True, "mode": "hidden"}
+
+
+@api.post("/foods/{fid}/restore")
+def restore_food(fid: str, user=user_dep):
+    with db(True) as c:
+        c.run("DELETE FROM user_hidden_foods WHERE user_id=? AND food_id=?", (user, fid))
+    return {"ok": True}
+
+
+@api.get("/foods/barcode/{code}")
+async def lookup_barcode(code: str, user=user_dep):
+    clean = re.sub(r"\D", "", code)
+    if not 8 <= len(clean) <= 14:
+        raise HTTPException(422, "Kode barcode harus terdiri dari 8–14 digit angka.")
+    with db() as c:
+        cached = c.one(
+            "SELECT * FROM foods WHERE source='openfoodfacts' AND source_ref=? AND (created_by_user_id IS NULL OR created_by_user_id=?)",
+            (clean, user),
+        )
+        if cached:
+            return cached
+    url = f"https://world.openfoodfacts.org/api/v2/product/{clean}.json"
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(12, connect=5)) as client:
+            res = await client.get(
+                url,
+                params={"fields": "product_name,product_name_id,brands,nutriments"},
+                headers={"User-Agent": "MacroMate/2.0 (nutrition-journal)"},
+            )
+        if res.status_code == 404:
+            raise HTTPException(404, "Produk dengan barcode tersebut tidak ditemukan di Open Food Facts.")
+        res.raise_for_status()
+        payload = res.json()
+    except HTTPException:
+        raise
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(503, "Layanan pencarian barcode sedang tidak terjangkau. Coba catat manual.")
+    if payload.get("status") != 1 or not payload.get("product"):
+        raise HTTPException(404, "Produk dengan barcode tersebut tidak ditemukan.")
+    prod = payload["product"]
+    nut = prod.get("nutriments") or {}
+    kcal = nut.get("energy-kcal_100g")
+    if kcal is None and nut.get("energy-kj_100g") is not None:
+        kcal = round(float(nut["energy-kj_100g"]) / 4.184, 1)
+    if kcal is None:
+        raise HTTPException(422, "Data kalori produk kemasan ini belum lengkap di Open Food Facts.")
+    name_raw = (prod.get("product_name_id") or prod.get("product_name") or f"Produk {clean}").strip()
+    brand = (prod.get("brands") or "").split(",")[0].strip()
+    full_name = f"{name_raw} ({brand})" if brand and brand.lower() not in name_raw.lower() else name_raw
+    full_name = full_name[:100]
+
+    def _clamp(val, hi):
+        if val is None:
+            return 0.0
+        return round(max(0.0, min(hi, float(val))), 2)
+
+    fiber_raw = nut.get("fiber_100g")
+    fiber_val = None if fiber_raw is None else _clamp(fiber_raw, 100.0)
+    fid = f"OFF-{clean}"
+    row = dict(
+        id=fid,
+        name=full_name,
+        source="openfoodfacts",
+        source_ref=clean,
+        created_by_user_id=user,
+        calories=_clamp(kcal, 1000.0),
+        carbs_g=_clamp(nut.get("carbohydrates_100g"), 100.0),
+        protein_g=_clamp(nut.get("proteins_100g"), 100.0),
+        fat_g=_clamp(nut.get("fat_100g"), 100.0),
+        fiber_g=fiber_val,
+    )
+    with db(True) as c:
+        c.run(
+            """INSERT INTO foods(id,name,source,source_ref,created_by_user_id,calories,carbs_g,protein_g,fat_g,fiber_g)
+               VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING""",
+            tuple(row.values()),
+        )
+        return c.one("SELECT * FROM foods WHERE id=?", (fid,)) or row
 
 
 @api.get("/foods/reference")
-def search_reference(q:str=Query(min_length=1,max_length=160),user=user_dep):
+def search_reference(q: str = Query(min_length=1, max_length=160), user=user_dep):
     return reference.search(q)
 
 
 @api.post("/foods/reference/{fid}")
-def import_reference(fid:str,user=user_dep):
+def import_reference(fid: str, user=user_dep):
     with db(True) as c:
-        row=reference.add(c,fid)
+        row = reference.add(c, fid)
         if not row:
-            raise HTTPException(404,"Entri USDA tidak ditemukan.")
+            raise HTTPException(404, "Entri USDA tidak ditemukan.")
         return row
 
 
-@api.post("/foods/custom",status_code=201)
-def custom(body:Food,user=user_dep):
-    row=dict(id=uid(),name=body.name,source="user_custom",source_ref="Input pengguna",created_by_user_id=user,
-             **{k:getattr(body,k) for k in NUTRIENTS}, fiber_g=body.fiber_g)
+@api.post("/foods/custom", status_code=201)
+def custom(body: Food, user=user_dep):
+    row = dict(
+        id=uid(),
+        name=body.name,
+        source="user_custom",
+        source_ref="Input pengguna",
+        created_by_user_id=user,
+        **{k: getattr(body, k) for k in NUTRIENTS},
+        fiber_g=body.fiber_g,
+    )
     with db(True) as c:
-        c.run("""INSERT INTO foods(id,name,source,source_ref,created_by_user_id,calories,carbs_g,protein_g,fat_g,fiber_g)
-                 VALUES(?,?,?,?,?,?,?,?,?,?)""",tuple(row.values()))
+        c.run(
+            """INSERT INTO foods(id,name,source,source_ref,created_by_user_id,calories,carbs_g,protein_g,fat_g,fiber_g)
+               VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            tuple(row.values()),
+        )
     return row
 
 
-def meal_header(c,mid,user):
-    row=c.one("SELECT * FROM meal_logs WHERE id=? AND user_id=?",(mid,user))
+def meal_header(c, mid, user):
+    row = c.one("SELECT * FROM meal_logs WHERE id=? AND user_id=?", (mid, user))
     if not row:
-        raise HTTPException(404,"Catatan tidak ditemukan.")
+        raise HTTPException(404, "Catatan tidak ditemukan.")
     return row
 
 
-def refresh_choices(c,choices):
+def refresh_choices(c, choices):
     for item in choices:
         if item.get("food_id"):
             continue
-        food=local_names.resolve(c,item["item_name"],item.get("cooking_method",""))
+        food = local_names.resolve(c, item["item_name"], item.get("cooking_method", ""))
         if food:
-            density={k:food[k] for k in (*NUTRIENTS,"fiber_g")}
-            item.update(item_name=food["name"],food_id=food["id"],per_100g=density,
-                        data_source_label=food["source"],
-                        **{k:round(food[k]*item["weight_g"]/100,2) for k in NUTRIENTS})
+            density = {k: food[k] for k in (*NUTRIENTS, "fiber_g")}
+            item.update(
+                item_name=food["name"],
+                food_id=food["id"],
+                per_100g=density,
+                data_source_label=food["source"],
+                **{k: round(food[k] * item["weight_g"] / 100, 2) for k in NUTRIENTS},
+            )
     return choices
 
 
-def meal_view(c,mid,user):
-    row=meal_header(c,mid,user)
-    choices=json.loads(row.pop("ai_raw_response") or "[]")
-    row["has_photo"]=bool(row.pop("photo_key", None))
-    row["meal_log_id"]=row["id"]
-    row["items"]=c.all("SELECT * FROM meal_log_items WHERE meal_log_id=? ORDER BY id",(mid,))
-    if row["status"]=="draft":
-        row.update(detected_items=refresh_choices(c,choices),accuracy_label="Estimasi Visual AI + Database Gizi",
-                   vision_model_used=row["model"])
+def meal_view(c, mid, user):
+    row = meal_header(c, mid, user)
+    choices = json.loads(row.pop("ai_raw_response") or "[]")
+    row["has_photo"] = bool(row.pop("photo_key", None))
+    row["meal_log_id"] = row["id"]
+    row["items"] = c.all("SELECT * FROM meal_log_items WHERE meal_log_id=? ORDER BY id", (mid,))
+    if row["status"] == "draft":
+        row.update(
+            detected_items=refresh_choices(c, choices),
+            accuracy_label="Estimasi Visual AI + Database Gizi",
+            vision_model_used=row["model"],
+        )
     return row
 
 
-def write_items(c,user,mid,body,candidates):
-    total=0
+def write_items(c, user, mid, body, candidates):
+    total = 0
     for item in body.items:
-        food_id=item.food_id
-        if not food_id and item.candidate is not None and candidates and item.candidate<len(candidates):
-            food_id=candidates[item.candidate].get("food_id")
+        food_id = item.food_id
+        if not food_id and item.candidate is not None and candidates and item.candidate < len(candidates):
+            food_id = candidates[item.candidate].get("food_id")
         if not food_id:
-            raise HTTPException(422,"Cocokkan bahan dengan katalog sebelum menyimpan.")
-        food=c.one("SELECT * FROM foods WHERE id=? AND (created_by_user_id IS NULL OR created_by_user_id=?)",
-                   (food_id,user))
+            raise HTTPException(422, "Cocokkan bahan dengan katalog sebelum menyimpan.")
+        food = c.one(
+            "SELECT * FROM foods WHERE id=? AND (created_by_user_id IS NULL OR created_by_user_id=?)",
+            (food_id, user),
+        )
         if not food and candidates is not None:
-            # Import only after explicit draft confirmation, within the same transaction as logging.
-            food=reference.add(c,food_id)
+            food = reference.add(c, food_id)
         if not food:
-            raise HTTPException(422,"Makanan tidak tersedia.")
-        name,source=food["name"],food["source"]
-        amounts=[round(food[k]*item.weight_g/100,3) for k in NUTRIENTS]
+            raise HTTPException(422, "Makanan tidak tersedia.")
+        name, source = food["name"], food["source"]
+        amounts = [round(food[k] * item.weight_g / 100, 3) for k in NUTRIENTS]
         fiber = food.get("fiber_g")
-        portion_fiber = None if fiber is None else round(fiber*item.weight_g/100,3)
-        c.run("""INSERT INTO meal_log_items(id,meal_log_id,food_id,item_name,cooking_method,weight_g,
-                 calories,carbs_g,protein_g,fat_g,data_source_label,fiber_g) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
-              (uid(),mid,food_id,name,item.cooking_method,item.weight_g,*amounts,source,portion_fiber))
-        total+=amounts[0]
-    c.run("UPDATE meal_logs SET status='confirmed',meal_type=?,logged_date=?,total_calories=? WHERE id=?",
-          (body.meal_type,checked_day(body.logged_date),round(total,2),mid))
+        portion_fiber = None if fiber is None else round(fiber * item.weight_g / 100, 3)
+        c.run(
+            """INSERT INTO meal_log_items(id,meal_log_id,food_id,item_name,cooking_method,weight_g,
+               calories,carbs_g,protein_g,fat_g,data_source_label,fiber_g) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (uid(), mid, food_id, name, item.cooking_method, item.weight_g, *amounts, source, portion_fiber),
+        )
+        total += amounts[0]
+    c.run(
+        "UPDATE meal_logs SET status='confirmed',meal_type=?,logged_date=?,total_calories=? WHERE id=?",
+        (body.meal_type, checked_day(body.logged_date), round(total, 2), mid),
+    )
 
 
-@api.post("/meals/manual",status_code=201)
-def manual(body:Meal,user=user_dep):
+@api.post("/meals/manual", status_code=201)
+def manual(body: Meal, user=user_dep):
     with db(True) as c:
         c.lock_user(user)
         mid = str(uuid5(NAMESPACE_URL, f"rasa/manual/{user}/{body.request_id}")) if body.request_id else uid()
-        if body.request_id and c.one("SELECT id FROM meal_logs WHERE user_id=? AND id=?", (user,mid)):
-            return meal_view(c,mid,user)
-        c.run("""INSERT INTO meal_logs(id,user_id,logged_date,meal_type,input_method,status)
-                 VALUES(?,?,?,?,'manual','confirmed')""",(mid,user,checked_day(body.logged_date),body.meal_type))
-        write_items(c,user,mid,body,None)
-        return meal_view(c,mid,user)
+        if body.request_id and c.one("SELECT id FROM meal_logs WHERE user_id=? AND id=?", (user, mid)):
+            return meal_view(c, mid, user)
+        c.run(
+            """INSERT INTO meal_logs(id,user_id,logged_date,meal_type,input_method,status)
+               VALUES(?,?,?,?,'manual','confirmed')""",
+            (mid, user, checked_day(body.logged_date), body.meal_type),
+        )
+        write_items(c, user, mid, body, None)
+        return meal_view(c, mid, user)
+
+
+@api.post("/meals/{mid}/duplicate", status_code=201)
+def duplicate_meal(mid: str, body: DuplicateMeal, user=user_dep):
+    target_day = checked_day(body.logged_date or today())
+    with db(True) as c:
+        c.lock_user(user)
+        orig = meal_header(c, mid, user)
+        if orig["status"] != "confirmed":
+            raise HTTPException(422, "Hanya catatan makan terkonfirmasi yang dapat disalin.")
+        items = c.all("SELECT * FROM meal_log_items WHERE meal_log_id=? ORDER BY id", (mid,))
+        if not items:
+            raise HTTPException(422, "Catatan makan tidak memiliki item.")
+        new_mid = uid()
+        mtype = body.meal_type or orig["meal_type"]
+        total = round(sum(float(i["calories"]) for i in items), 2)
+        c.run(
+            """INSERT INTO meal_logs(id,user_id,logged_date,meal_type,input_method,status,total_calories)
+               VALUES(?,?,?,?,'duplicate','confirmed',?)""",
+            (new_mid, user, target_day, mtype, total),
+        )
+        for i in items:
+            c.run(
+                """INSERT INTO meal_log_items(id,meal_log_id,food_id,item_name,cooking_method,weight_g,
+                   calories,carbs_g,protein_g,fat_g,data_source_label,fiber_g)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    uid(),
+                    new_mid,
+                    i["food_id"],
+                    i["item_name"],
+                    i["cooking_method"],
+                    i["weight_g"],
+                    i["calories"],
+                    i["carbs_g"],
+                    i["protein_g"],
+                    i["fat_g"],
+                    i["data_source_label"],
+                    i["fiber_g"],
+                ),
+            )
+        return meal_view(c, new_mid, user)
+
+
+@api.get("/templates")
+def list_templates(user=user_dep):
+    with db() as c:
+        rows = c.all("SELECT * FROM meal_templates WHERE user_id=? ORDER BY created_at DESC", (user,))
+    for r in rows:
+        r["items"] = json.loads(r.pop("items_json"))
+    return rows
+
+
+@api.post("/templates", status_code=201)
+def create_template(body: MealTemplateCreate, user=user_dep):
+    tid = uid()
+    resolved = []
+    with db(True) as c:
+        for item in body.items:
+            food = c.one(
+                "SELECT id,name,calories,carbs_g,protein_g,fat_g,fiber_g,source FROM foods WHERE id=? AND (created_by_user_id IS NULL OR created_by_user_id=?)",
+                (item.food_id, user),
+            )
+            if not food:
+                raise HTTPException(422, "Salah satu makanan di template tidak ditemukan.")
+            resolved.append(
+                {
+                    "food_id": food["id"],
+                    "item_name": food["name"],
+                    "weight_g": item.weight_g,
+                    "cooking_method": item.cooking_method,
+                    "calories": round(food["calories"] * item.weight_g / 100, 1),
+                }
+            )
+        c.run(
+            "INSERT INTO meal_templates(id,user_id,name,meal_type,items_json) VALUES(?,?,?,?,?)",
+            (tid, user, body.name, body.meal_type, json.dumps(resolved)),
+        )
+    return {"id": tid, "name": body.name, "meal_type": body.meal_type, "items": resolved}
+
+
+@api.delete("/templates/{tid}")
+def delete_template(tid: str, user=user_dep):
+    with db(True) as c:
+        res = c.run("DELETE FROM meal_templates WHERE id=? AND user_id=?", (tid, user))
+        if not res.rowcount:
+            raise HTTPException(404, "Template tidak ditemukan.")
+    return {"ok": True}
+
+
+@api.post("/templates/{tid}/log", status_code=201)
+def log_template(tid: str, body: DuplicateMeal, user=user_dep):
+    day_val = body.logged_date or today()
+    with db(True) as c:
+        c.lock_user(user)
+        tpl = c.one("SELECT * FROM meal_templates WHERE id=? AND user_id=?", (tid, user))
+        if not tpl:
+            raise HTTPException(404, "Template tidak ditemukan.")
+        raw_items = json.loads(tpl["items_json"])
+        meal_body = Meal(
+            meal_type=body.meal_type or tpl["meal_type"],
+            logged_date=day_val,
+            items=[
+                {"food_id": i["food_id"], "weight_g": i["weight_g"], "cooking_method": i.get("cooking_method", "")}
+                for i in raw_items
+            ],
+        )
+        mid = uid()
+        c.run(
+            """INSERT INTO meal_logs(id,user_id,logged_date,meal_type,input_method,status)
+               VALUES(?,?,?,?,'template','confirmed')""",
+            (mid, user, checked_day(day_val), meal_body.meal_type),
+        )
+        write_items(c, user, mid, meal_body, None)
+        return meal_view(c, mid, user)
+
+
+@api.get("/water")
+def get_water(day: date | None = Query(None, alias="date"), user=user_dep):
+    d = str(day or today())
+    with db() as c:
+        bio = c.one(
+            """SELECT b.weight_kg FROM user_biometrics b JOIN daily_targets t
+               ON t.biometric_id=b.id WHERE t.user_id=? AND t.is_active=1""",
+            (user,),
+        )
+        entries = c.all(
+            "SELECT id, amount_ml, created_at FROM water_logs WHERE user_id=? AND logged_date=? ORDER BY created_at DESC",
+            (user, d),
+        )
+    target_ml = int(max(1500, min(3500, round(float(bio["weight_kg"]) * 35 / 50) * 50))) if bio else 2000
+    consumed_ml = sum(int(e["amount_ml"]) for e in entries)
+    return {
+        "date": d,
+        "target_ml": target_ml,
+        "consumed_ml": consumed_ml,
+        "percent": min(100, int(round(100 * consumed_ml / target_ml))) if target_ml else 0,
+        "entries": entries,
+    }
+
+
+@api.post("/water", status_code=201)
+def add_water(body: WaterEntry, user=user_dep):
+    d = checked_day(body.logged_date or today())
+    wid = uid()
+    with db(True) as c:
+        c.run(
+            "INSERT INTO water_logs(id,user_id,logged_date,amount_ml) VALUES(?,?,?,?)",
+            (wid, user, d, body.amount_ml),
+        )
+    return get_water(date.fromisoformat(d), user)
+
+
+@api.delete("/water/{wid}")
+def delete_water(wid: str, user=user_dep):
+    with db(True) as c:
+        res = c.run("DELETE FROM water_logs WHERE id=? AND user_id=?", (wid, user))
+        if not res.rowcount:
+            raise HTTPException(404, "Catatan air minum tidak ditemukan.")
+    return {"ok": True}
 
 
 @api.put("/meals/{mid}/confirm")
-def confirm(mid:str,body:Meal,user=user_dep):
+def confirm(mid: str, body: Meal, user=user_dep):
     with db(True) as c:
         c.lock_user(user)
-        row=meal_header(c,mid,user)
-        if row["status"]=="confirmed":
-            return meal_view(c,mid,user)
-        write_items(c,user,mid,body,refresh_choices(c,json.loads(row["ai_raw_response"])))
-        return meal_view(c,mid,user)
+        row = meal_header(c, mid, user)
+        if row["status"] == "confirmed":
+            return meal_view(c, mid, user)
+        write_items(c, user, mid, body, refresh_choices(c, json.loads(row["ai_raw_response"])))
+        return meal_view(c, mid, user)
 
 
 @api.get("/meals/{mid}")
-def detail(mid:str,user=user_dep):
+def detail(mid: str, user=user_dep):
     with db() as c:
-        return meal_view(c,mid,user)
+        return meal_view(c, mid, user)
 
 
 @api.get("/meals/{mid}/photo")
-def meal_photo(mid:str,user=user_dep):
+def meal_photo(mid: str, user=user_dep):
     with db() as c:
-        key=meal_header(c,mid,user)["photo_key"]
+        key = meal_header(c, mid, user)["photo_key"]
     if not key:
-        raise HTTPException(404,"Foto tidak tersedia.")
-    data=vision.read_photo(key)
-    return Response(data,media_type="image/jpeg",headers={"Cache-Control":"private, no-store"})
+        raise HTTPException(404, "Foto tidak tersedia.")
+    data = vision.read_photo(key)
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=300"})
 
 
 @api.delete("/meals/{mid}")
-def delete(mid:str,user=user_dep):
+def delete(mid: str, user=user_dep):
     with db(True) as c:
         c.lock_user(user)
-        row=meal_header(c,mid,user)
-        c.run("DELETE FROM meal_logs WHERE id=?",(mid,))
+        row = meal_header(c, mid, user)
+        c.run("DELETE FROM meal_logs WHERE id=?", (mid,))
     if row["photo_key"]:
         vision.remove_photo(row["photo_key"])
-    return {"ok":True}
+    return {"ok": True}
 
 
-def match(c,item,user):
-    name=item.item_name.lower().strip()
-    aliases={"nasi":"nasi putih","nasi kukus":"nasi putih","telur ayam rebus":"telur rebus"}
-    proposed=aliases.get(name,name)
-    for value in (proposed+" "+item.cooking_method.lower(),proposed):
-        food=c.one("""SELECT * FROM foods WHERE lower(name)=? AND created_by_user_id IS NULL""",(value.strip(),))
+def match(c, item, user):
+    name = item.item_name.lower().strip()
+    aliases = {"nasi": "nasi putih", "nasi kukus": "nasi putih", "telur ayam rebus": "telur rebus"}
+    proposed = aliases.get(name, name)
+    food = None
+    for value in (proposed + " " + item.cooking_method.lower(), proposed):
+        food = c.one("""SELECT * FROM foods WHERE lower(name)=? AND created_by_user_id IS NULL""", (value.strip(),))
         if food:
             break
     aliases = {
-        "oatmeal":"173905","bubur oatmeal":"173905","bubur oat":"173905","oats matang":"173905",
-        "oats kering":"169705","dry oats":"169705","oat utuh kering":"169705",
-        "telur":"171287","egg":"171287","telur kocok":"171287","scrambled egg":"171287",
-        "scrambled eggs":"171287","fried egg":"171287","telur ceplok":"171287",
-        "stroberi":"167762","strawberries":"167762","strawberry":"167762",
-        "raspberry":"167755","raspberries":"167755","blueberry":"171711","blueberries":"171711",
-        "blackberry":"173946","blackberries":"173946","shrimp crackers":"BP045",
-        "kerupuk udang":"BP045","greek yogurt nonfat":"170894","nonfat greek yogurt":"170894",
+        "oatmeal": "173905", "bubur oatmeal": "173905", "bubur oat": "173905", "oats matang": "173905",
+        "oats kering": "169705", "dry oats": "169705", "oat utuh kering": "169705",
+        "telur": "171287", "egg": "171287", "telur kocok": "171287", "scrambled egg": "171287",
+        "scrambled eggs": "171287", "fried egg": "171287", "telur ceplok": "171287",
+        "stroberi": "167762", "strawberries": "167762", "strawberry": "167762",
+        "raspberry": "167755", "raspberries": "167755", "blueberry": "171711", "blueberries": "171711",
+        "blackberry": "173946", "blackberries": "173946", "shrimp crackers": "BP045",
+        "kerupuk udang": "BP045", "greek yogurt nonfat": "170894", "nonfat greek yogurt": "170894",
     }
-    fid=aliases.get(name)
-    if name in {"oatmeal","oats","oat"} and item.cooking_method.lower() in {"dry","raw","kering","mentah"}:
-        fid="169705"
+    fid = aliases.get(name)
+    if name in {"oatmeal", "oats", "oat"} and item.cooking_method.lower() in {"dry", "raw", "kering", "mentah"}:
+        fid = "169705"
     if not food and fid:
-        food=c.one("SELECT * FROM foods WHERE id=? AND created_by_user_id IS NULL",(fid,))
+        food = c.one("SELECT * FROM foods WHERE id=? AND created_by_user_id IS NULL", (fid,))
     if not food:
-        food=local_names.resolve(c,name,item.cooking_method)
+        food = local_names.resolve(c, name, item.cooking_method)
     if not food and not item.optional:
-        # Resolve the preparation together with the name; a search hint alone is insufficient.
-        method=item.cooking_method.strip().lower()
-        terms=[item.item_name+" "+method] if method else [item.item_name]
+        method = item.cooking_method.strip().lower()
+        terms = [item.item_name + " " + method] if method else [item.item_name]
         if not method or reference.normalize(method) in reference.normalize(name).split():
             terms.append(item.item_name)
-        preparation={"matang":"cooked","mentah":"raw","segar":"raw","rebus":"boiled",
-                     "kukus":"steamed","panggang":"roasted","goreng":"fried"}.get(method,method)
+        preparation = {
+            "matang": "cooked", "mentah": "raw", "segar": "raw", "rebus": "boiled",
+            "kukus": "steamed", "panggang": "roasted", "goreng": "fried",
+        }.get(method, method)
         if item.search_en and preparation and preparation in reference.normalize(item.search_en).split():
             terms.append(item.search_en)
         for term in terms:
-            ref_id=reference.exact_id(term)
+            ref_id = reference.exact_id(term)
             if ref_id:
-                food=reference.index()[0][ref_id]
+                food = reference.index()[0][ref_id]
                 break
-    density={k:food[k] if food else None for k in (*NUTRIENTS,"fiber_g")}
-    return dict(reference_query=item.search_en or item.item_name,item_name=food["name"] if food else item.item_name,food_id=food["id"] if food else None,
-                cooking_method=item.cooking_method,weight_g=item.weight_g,optional=item.optional,
-                data_source_label=food["source"] if food else "ai_estimate",per_100g=density,
-                **{k:round(food[k]*item.weight_g/100,2) if food else None for k in NUTRIENTS})
+    if not food:
+        method = item.cooking_method.strip().lower()
+        food = c.one(
+            """SELECT * FROM foods WHERE lower(name)=? AND created_by_user_id=?
+               AND (source!='ai_estimate' OR source_ref=?) ORDER BY source DESC LIMIT 1""",
+            (name, user, method),
+        )
+        if not food:
+            fid = str(uuid5(NAMESPACE_URL, json.dumps([user, name, method])))
+            estimate = item.per_100g
+            c.run(
+                """INSERT INTO foods(id,name,source,source_ref,created_by_user_id,calories,carbs_g,protein_g,fat_g,fiber_g)
+                   VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING""",
+                (
+                    fid, item.item_name, "ai_estimate", method, user,
+                    estimate.calories, estimate.carbs_g, estimate.protein_g, estimate.fat_g, estimate.fiber_g,
+                ),
+            )
+            food = c.one("SELECT * FROM foods WHERE id=? AND created_by_user_id=?", (fid, user))
+    density = {k: food[k] if food else None for k in (*NUTRIENTS, "fiber_g")}
+    return dict(
+        reference_query=item.search_en or item.item_name,
+        item_name=food["name"] if food else item.item_name,
+        food_id=food["id"] if food else None,
+        cooking_method=item.cooking_method,
+        weight_g=item.weight_g,
+        optional=item.optional,
+        data_source_label=food["source"] if food else "ai_estimate",
+        per_100g=density,
+        **{k: round(food[k] * item.weight_g / 100, 2) if food else None for k in NUTRIENTS},
+    )
 
 
 @api.post("/meals/scan")
-def scan(file:UploadFile=File(...),meal_type:MealType=Form(...),logged_date:date=Form(...), share_with_groq:bool=Form(False), user=user_dep):
+async def scan(
+    file: UploadFile = File(...),
+    meal_type: MealType = Form(...),
+    logged_date: date = Form(...),
+    share_with_groq: bool = Form(False),
+    user=user_dep,
+):
     if vision.provider() == "disabled":
         raise HTTPException(503, "Pemindaian foto belum diaktifkan pada hosting ini.")
     if vision.provider() == "groq" and not share_with_groq:
         raise HTTPException(422, "Setujui pengiriman foto ke Groq untuk pemindaian ini.")
-    day=checked_day(logged_date)
-    raw=file.file.read(2_000_001)
-    if len(raw)>2_000_000:
-        raise HTTPException(413,"Ukuran foto maksimal 2 MB.")
-    image=vision.clean_image(raw)
-    usage_day=str(today())
-    with db(True) as c:
-        result=c.run("""INSERT INTO scan_usage VALUES(?,?,1) ON CONFLICT(user_id,day) DO UPDATE
-                        SET attempts=scan_usage.attempts+1 WHERE scan_usage.attempts<?""",
-                     (user,usage_day,int(os.getenv("SCAN_LIMIT","10"))))
-        if not result.rowcount:
-            raise HTTPException(429,"Kuota pemindaian harian sudah tercapai.")
-    key=None
+    day = checked_day(logged_date)
+    raw = await file.read(2_000_001)
+    if len(raw) > 2_000_000:
+        raise HTTPException(413, "Ukuran foto maksimal 2 MB.")
+    image = vision.clean_image(raw)
+    usage_day = str(today())
+    scan_limit = int(os.getenv("SCAN_LIMIT", "10"))
+    if scan_limit > 0:
+        with db(True) as c:
+            result = c.run(
+                """INSERT INTO scan_usage VALUES(?,?,1) ON CONFLICT(user_id,day) DO UPDATE
+                   SET attempts=scan_usage.attempts+1 WHERE scan_usage.attempts<?""",
+                (user, usage_day, scan_limit),
+            )
+            if not result.rowcount:
+                raise HTTPException(429, "Kuota pemindaian harian sudah tercapai.")
+    key = None
     try:
-        items=vision.detect(image)
-        mid=uid()
+        items = await vision.detect_async(image)
+        mid = uid()
         if not vision.HOSTED or os.getenv("S3_BUCKET"):
-            key=f"{user}/{mid}.jpg"
-            vision.save_photo(key,image)
+            key = f"{user}/{mid}.jpg"
+            vision.save_photo(key, image)
         with db(True) as c:
-            candidates=[match(c,item,user) for item in items]
-            c.run("""INSERT INTO meal_logs(id,user_id,logged_date,meal_type,input_method,status,photo_key,
-                     ai_raw_response,model) VALUES(?,?,?,?,'ai_photo','draft',?,?,?)""",
-                  (mid,user,day,meal_type,key,json.dumps(candidates),vision.model_name()))
-            return meal_view(c,mid,user)
+            candidates = [match(c, item, user) for item in items]
+            c.run(
+                """INSERT INTO meal_logs(id,user_id,logged_date,meal_type,input_method,status,photo_key,
+                   ai_raw_response,model) VALUES(?,?,?,?,'ai_photo','draft',?,?,?)""",
+                (mid, user, day, meal_type, key, json.dumps(candidates), vision.model_name()),
+            )
+            return meal_view(c, mid, user)
     except Exception:
-        with db(True) as c:
-            c.run("UPDATE scan_usage SET attempts=attempts-1 WHERE user_id=? AND day=?",(user,usage_day))
+        if scan_limit > 0:
+            with db(True) as c:
+                c.run("UPDATE scan_usage SET attempts=attempts-1 WHERE user_id=? AND day=?", (user, usage_day))
         if key:
             vision.remove_photo(key)
         raise
 
 
-def reminder_settings(c,user):
-    row=c.one("SELECT enabled,at_time,dismissed_day FROM intake_reminders WHERE user_id=?",(user,))
-    return row or dict(enabled=1,at_time="20:00",dismissed_day=None)
+def reminder_settings(c, user):
+    row = c.one("SELECT enabled,at_time,dismissed_day FROM intake_reminders WHERE user_id=?", (user,))
+    return row or dict(enabled=1, at_time="20:00", dismissed_day=None)
 
 
 @api.get("/reminders")
 def reminder(user=user_dep):
-    now=datetime.now(WIB)
-    day=str(now.date())
+    now = datetime.now(WIB)
+    day = str(now.date())
     with db() as c:
-        pref=reminder_settings(c,user)
-        enabled=bool(pref["enabled"])
-        scheduled=datetime.fromisoformat(day+"T"+pref["at_time"]).replace(tzinfo=WIB)
-        gaps={}
-        if enabled and str(pref["dismissed_day"])!=day:
-            target=c.one("""SELECT target_calories AS calories,carbs_g,protein_g,fat_g FROM daily_targets
-                            WHERE user_id=? AND effective_date<=? ORDER BY revision DESC LIMIT 1""",(user,day))
+        pref = reminder_settings(c, user)
+        enabled = bool(pref["enabled"])
+        scheduled = datetime.fromisoformat(day + "T" + pref["at_time"]).replace(tzinfo=WIB)
+        gaps = {}
+        if enabled and str(pref["dismissed_day"]) != day:
+            target = c.one(
+                """SELECT target_calories AS calories,carbs_g,protein_g,fat_g FROM daily_targets
+                   WHERE user_id=? AND effective_date<=? ORDER BY revision DESC LIMIT 1""",
+                (user, day),
+            )
             if target:
-                sums=c.one("SELECT "+",".join(f"COALESCE(SUM(i.{k}),0) AS {k}" for k in NUTRIENTS)+
-                           """ FROM meal_log_items i JOIN meal_logs m ON m.id=i.meal_log_id
-                               WHERE m.user_id=? AND m.logged_date=? AND m.status='confirmed'""",(user,day))
+                sums = c.one(
+                    "SELECT " + ",".join(f"COALESCE(SUM(i.{k}),0) AS {k}" for k in NUTRIENTS)
+                    + """ FROM meal_log_items i JOIN meal_logs m ON m.id=i.meal_log_id
+                          WHERE m.user_id=? AND m.logged_date=? AND m.status='confirmed'""",
+                    (user, day),
+                )
                 for k in NUTRIENTS:
-                    diff=round(target[k]-sums[k],1)
-                    if diff>0:
-                        gaps[k]=diff
-        return dict(enabled=enabled,at_time=pref["at_time"],date=day,owner=user,
-                    schedule_at=scheduled.isoformat() if gaps and now<scheduled else None,
-                    gaps=gaps if now>=scheduled else {})
+                    diff = round(target[k] - sums[k], 1)
+                    if diff > 0:
+                        gaps[k] = diff
+        return dict(
+            enabled=enabled,
+            at_time=pref["at_time"],
+            date=day,
+            owner=user,
+            schedule_at=scheduled.isoformat() if gaps and now < scheduled else None,
+            gaps=gaps if now >= scheduled else {},
+        )
 
 
 @api.put("/reminders")
-def change_reminder(body:ReminderSettings,user=user_dep):
+def change_reminder(body: ReminderSettings, user=user_dep):
     with db(True) as c:
-        c.run("""INSERT INTO intake_reminders(user_id,enabled,at_time) VALUES(?,?,?)
-                 ON CONFLICT(user_id) DO UPDATE SET enabled=excluded.enabled,at_time=excluded.at_time""",
-              (user,int(body.enabled),body.at_time))
-    return {"ok":True}
+        c.run(
+            """INSERT INTO intake_reminders(user_id,enabled,at_time) VALUES(?,?,?)
+               ON CONFLICT(user_id) DO UPDATE SET enabled=excluded.enabled,at_time=excluded.at_time""",
+            (user, int(body.enabled), body.at_time),
+        )
+    return {"ok": True}
 
 
 @api.post("/reminders/dismiss")
 def dismiss_reminder(user=user_dep):
     with db(True) as c:
-        c.run("""INSERT INTO intake_reminders(user_id,dismissed_day) VALUES(?,?)
-                 ON CONFLICT(user_id) DO UPDATE SET dismissed_day=excluded.dismissed_day""",(user,str(today())))
-    return {"ok":True}
+        c.run(
+            """INSERT INTO intake_reminders(user_id,dismissed_day) VALUES(?,?)
+               ON CONFLICT(user_id) DO UPDATE SET dismissed_day=excluded.dismissed_day""",
+            (user, str(today())),
+        )
+    return {"ok": True}
 
 
 @api.get("/dashboard/daily")
-def daily(day:date|None=Query(None,alias="date"),user=user_dep):
-    day=day or today()
+def daily(day: date | None = Query(None, alias="date"), user=user_dep):
+    day = day or today()
     with db() as c:
-        target=target_view(c.one("""SELECT * FROM daily_targets WHERE user_id=? AND effective_date<=?
-                       ORDER BY revision DESC LIMIT 1""",(user,str(day))))
-        rows=c.all("""SELECT id FROM meal_logs WHERE user_id=? AND logged_date=?
-                      ORDER BY created_at,id""",(user,str(day)))
-        all_meals=[meal_view(c,r["id"],user) for r in rows]
-        meals=[r for r in all_meals if r["status"]=="confirmed"]
-        totals={k:round(sum(i[k] for m in meals for i in m["items"]),2) for k in NUTRIENTS}
-        goals={"calories":target["energy"]["target_calories"],**target["macronutrients"]} if target else {}
-        week=c.all("""SELECT logged_date,SUM(total_calories) AS calories FROM meal_logs
-                      WHERE user_id=? AND status='confirmed' AND logged_date BETWEEN ? AND ?
-                      GROUP BY logged_date ORDER BY logged_date""",(user,str(day-timedelta(days=6)),str(day)))
-        return dict(date=day,target=target,consumed=totals,remaining={k:round(v-totals[k],2) for k,v in goals.items()},
-                    meals=meals,drafts=[r for r in all_meals if r["status"]=="draft"],week=week)
+        target = target_view(
+            c.one(
+                """SELECT * FROM daily_targets WHERE user_id=? AND effective_date<=?
+                   ORDER BY revision DESC LIMIT 1""",
+                (user, str(day)),
+            )
+        )
+        rows = c.all(
+            """SELECT id FROM meal_logs WHERE user_id=? AND logged_date=?
+               ORDER BY created_at,id""",
+            (user, str(day)),
+        )
+        all_meals = [meal_view(c, r["id"], user) for r in rows]
+        meals = [r for r in all_meals if r["status"] == "confirmed"]
+        totals = {k: round(sum(i[k] for m in meals for i in m["items"]), 2) for k in NUTRIENTS}
+        goals = {"calories": target["energy"]["target_calories"], **target["macronutrients"]} if target else {}
+        week = c.all(
+            """SELECT logged_date,SUM(total_calories) AS calories FROM meal_logs
+               WHERE user_id=? AND status='confirmed' AND logged_date BETWEEN ? AND ?
+               GROUP BY logged_date ORDER BY logged_date""",
+            (user, str(day - timedelta(days=6)), str(day)),
+        )
+        return dict(
+            date=day,
+            target=target,
+            consumed=totals,
+            remaining={k: round(v - totals[k], 2) for k, v in goals.items()},
+            meals=meals,
+            drafts=[r for r in all_meals if r["status"] == "draft"],
+            week=week,
+        )
+
+
+@api.get("/dashboard/weekly")
+def weekly_summary(day: date | None = Query(None, alias="date"), user=user_dep):
+    end = day or today()
+    start = end - timedelta(days=6)
+    with db() as c:
+        rows = c.all(
+            """SELECT m.logged_date,
+                      COALESCE(SUM(i.calories),0) AS calories,
+                      COALESCE(SUM(i.carbs_g),0) AS carbs_g,
+                      COALESCE(SUM(i.protein_g),0) AS protein_g,
+                      COALESCE(SUM(i.fat_g),0) AS fat_g,
+                      COALESCE(SUM(COALESCE(i.fiber_g,0)),0) AS fiber_g
+               FROM meal_logs m JOIN meal_log_items i ON i.meal_log_id=m.id
+               WHERE m.user_id=? AND m.status='confirmed' AND m.logged_date BETWEEN ? AND ?
+               GROUP BY m.logged_date ORDER BY m.logged_date""",
+            (user, str(start), str(end)),
+        )
+        water_rows = c.all(
+            """SELECT logged_date, COALESCE(SUM(amount_ml),0) AS ml FROM water_logs
+               WHERE user_id=? AND logged_date BETWEEN ? AND ? GROUP BY logged_date""",
+            (user, str(start), str(end)),
+        )
+        logged_dates = {str(r["logged_date"]) for r in rows}
+    streak = 0
+    cursor = end
+    while str(cursor) in logged_dates:
+        streak += 1
+        cursor -= timedelta(days=1)
+    days_logged = len(rows)
+    denom = max(1, days_logged)
+    averages = {
+        k: round(sum(float(r[k]) for r in rows) / denom, 1)
+        for k in ("calories", "carbs_g", "protein_g", "fat_g", "fiber_g")
+    }
+    avg_water = round(sum(int(w["ml"]) for w in water_rows) / max(1, len(water_rows))) if water_rows else 0
+    return {
+        "start_date": str(start),
+        "end_date": str(end),
+        "days_logged": days_logged,
+        "streak_days": streak,
+        "averages": averages,
+        "average_water_ml": avg_water,
+        "days": rows,
+    }
+
+
+@api.get("/reports/export")
+def export_report(days: int = Query(7, ge=1, le=90), user=user_dep):
+    end = today()
+    start = end - timedelta(days=days - 1)
+    with db() as c:
+        rows = c.all(
+            """SELECT m.logged_date, m.meal_type, i.item_name, i.cooking_method, i.weight_g,
+                      i.calories, i.carbs_g, i.protein_g, i.fat_g, i.fiber_g, i.data_source_label
+               FROM meal_logs m JOIN meal_log_items i ON i.meal_log_id=m.id
+               WHERE m.user_id=? AND m.status='confirmed' AND m.logged_date BETWEEN ? AND ?
+               ORDER BY m.logged_date DESC, m.created_at ASC""",
+            (user, str(start), str(end)),
+        )
+    buf = io.StringIO()
+    buf.write("\ufeff")
+    writer = csv.writer(buf)
+    writer.writerow(
+        ["Tanggal", "Waktu Makan", "Nama Makanan", "Cara Olah", "Berat (g)", "Kalori (kkal)", "Karbohidrat (g)", "Protein (g)", "Lemak (g)", "Serat (g)", "Sumber Data"]
+    )
+    for r in rows:
+        writer.writerow(
+            [
+                r["logged_date"], r["meal_type"], r["item_name"], r["cooking_method"],
+                r["weight_g"], r["calories"], r["carbs_g"], r["protein_g"], r["fat_g"],
+                "" if r["fiber_g"] is None else r["fiber_g"], r["data_source_label"],
+            ]
+        )
+    filename = f"macromate-laporan-{days}hari.csv"
+    return Response(
+        buf.getvalue().encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 app.include_router(api)
-app.mount("/",StaticFiles(directory=ROOT/"web",html=True),name="website")
+app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="website")

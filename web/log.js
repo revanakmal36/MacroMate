@@ -20,7 +20,7 @@ export function reviewDraft(d,done,image=null){
  show();$('#modal').scrollTop=0;
 }
 function basket(){
- return editor.rows.map((r,i)=>`<div class="basketrow"><div class="rowline"><strong>${esc(r.item_name)}</strong>${editor.draft?`<button type="button" class="link" data-replace="${i}">${tr("Ganti bahan")}</button>`:''}<button type="button" class="link" data-remove="${i}">${tr("Hapus")}</button></div>${editor.draft&&!r.food_id?("<small>"+tr("Belum cocok. Pilih Ganti bahan untuk menentukan nilai gizi.")+"</small>"):`<small>${esc(sources[r.data_source_label])}${r.data_source_label==='usda'&&/^\d+$/.test(r.food_id)?` · <a href="https://fdc.nal.usda.gov/food-details/${r.food_id}/nutrients" target="_blank" rel="noopener">FDC ${r.food_id}</a>`:''}${r.cooking_method?' · '+esc(r.cooking_method):''} · <span data-energy="${i}">${fmt(r.grams*r.per_100g.calories/100,1)}</span> ${tr("kkal")}</small><small class="nutrients" data-nutrients="${i}">${esc(nutrientText(r.per_100g,r.grams))}</small>`}
+ return editor.rows.map((r,i)=>`<div class="basketrow"><div class="rowline"><strong>${esc(r.item_name)}</strong>${editor.draft?`<button type="button" class="link" data-replace="${i}">${tr("Ganti bahan")}</button>`:''}<button type="button" class="link" data-remove="${i}">${tr("Hapus")}</button></div>${editor.draft&&!r.food_id?("<small>"+tr("Belum cocok. Pilih Ganti bahan untuk menentukan nilai gizi.")+"</small>"):`<small>${esc(sources[r.data_source_label]||r.data_source_label)}${r.data_source_label==='usda'&&/^\d+$/.test(r.food_id)?` · <a href="https://fdc.nal.usda.gov/food-details/${r.food_id}/nutrients" target="_blank" rel="noopener">FDC ${r.food_id}</a>`:''}${r.cooking_method?' · '+esc(r.cooking_method):''} · <span data-energy="${i}">${fmt(r.grams*r.per_100g.calories/100,1)}</span> ${tr("kkal")}</small><small class="nutrients" data-nutrients="${i}">${esc(nutrientText(r.per_100g,r.grams))}</small>`}
  ${r.optional?`<label class="check"><input type="checkbox" data-include="${i}" ${r.checked?'checked':''}>${tr("Sertakan bahan tambahan ini")}</label>`:''}
  <div class="pair"><label class="field">${tr("Porsi")}<input aria-label="${tr("Porsi")} ${esc(r.item_name)}" data-gr="${i}" type="number" step="any" min="0.01" value="${Number((r.grams/approximate[r.unit]).toFixed(3))}"></label><label class="field">${tr("Satuan")}<select data-unit="${i}">${Object.entries(units).filter(([k])=>k!=='butir'||r.food_id==='171287').map(([k,v])=>`<option value="${k}" ${k===r.unit?'selected':''}>${v}</option>`).join('')}</select></label></div><small class="fine" data-grams="${i}">${weightHint(r)}</small></div>`).join('');
 }
@@ -48,6 +48,40 @@ function addFood(food){
  editor.rows.push(row);
  wireBasket();
 }
+async function loadTemplatesBar(){
+ const box=$('#templates-bar');
+ if(!box)return;
+ try{
+  const list=await api('/templates');
+  if(!box.isConnected)return;
+  if(!list.length){box.innerHTML='';return}
+  box.innerHTML=`<p class="fine" style="margin:0 0 6px">${words('Menu favorit (1 klik):','Favorite meals (1-click):')}</p><div class="template-chips">${list.map(t=>`<span class="chip"><button type="button" data-tpl-log="${esc(t.id)}">★ ${esc(t.name)}</button><button type="button" data-tpl-del="${esc(t.id)}" aria-label="${words('Hapus favorit','Delete favorite')}">×</button></span>`).join('')}</div>`;
+  box.querySelectorAll('[data-tpl-log]').forEach(b=>b.onclick=async()=>{
+   try{
+    await api(`/templates/${b.dataset.tplLog}/log`,'POST',{logged_date:editor.day,meal_type:editor.type});
+    close();await editor.done();notice(words('Menu favorit tercatat.','Favorite meal logged.'));
+   }catch(ex){notice(ex.message)}
+  });
+  box.querySelectorAll('[data-tpl-del]').forEach(b=>b.onclick=async()=>{
+   if(!window.confirm(words('Hapus template favorit ini?','Delete this favorite template?')))return;
+   try{await api('/templates/'+b.dataset.tplDel,'DELETE');loadTemplatesBar()}catch(ex){notice(ex.message)}
+  });
+ }catch{}
+}
+async function openHiddenCatalog(){
+ try{
+  const hidden=await api('/foods/hidden');
+  modal(words('Katalog tersembunyi','Hidden catalog'),hidden.length
+   ? `<p class="sub">${words('Makanan bawaan yang Anda hapus dari katalog dapat dipulihkan di sini.','Built-in catalog foods you removed can be restored here.')}</p><ul class="list">${hidden.map(f=>`<li class="rowline"><span>${esc(f.name)}</span><button class="ghost" data-restore="${esc(f.id)}">${words('Pulihkan','Restore')}</button></li>`).join('')}</ul><button class="ghost" id="back-cat">${tr("Kembali")}</button>`
+   : `<p class="sub">${words('Belum ada makanan katalog yang disembunyikan.','No hidden catalog foods yet.')}</p><button class="ghost" id="back-cat">${tr("Kembali")}</button>`);
+  $('#back-cat').onclick=show;
+  $('#modal-body').querySelectorAll('[data-restore]').forEach(b=>b.onclick=async()=>{
+   await api(`/foods/${b.dataset.restore}/restore`,'POST');
+   notice(words('Makanan dipulihkan ke katalog.','Food restored to catalog.'));
+   openHiddenCatalog();
+  });
+ }catch(ex){notice(ex.message)}
+}
 async function search(){
  const e=editor,seq=++e.seq;e.choices=[];
  try{
@@ -56,8 +90,18 @@ async function search(){
    e.replacing&&refQuery?api('/foods/reference?q='+encodeURIComponent(refQuery)):Promise.resolve([])]);
   if(e!==editor||seq!==e.seq||!$('#results'))return;
   e.choices=results.slice();
-  $('#results').innerHTML=results.map((f,i)=>`<div class="result"><div><strong><span class="food-number">${i+1}.</span> ${esc(f.name)}</strong><small>${esc(sources[f.source])} · ${fmt(f.calories)} ${tr("kkal")} per 100 g</small><small class="nutrients">${esc(nutrientText(f))}</small></div><button class="icon" type="button" data-food="${i}" aria-label="${tr("Tambah")} ${esc(f.name)}">＋</button></div>`).join('')||("<p class=\"sub\">"+tr("Makanan belum ada. Tambahkan melalui Makanan pribadi.")+"</p>");
+  $('#results').innerHTML=results.map((f,i)=>`<div class="result"><div><strong><span class="food-number">${i+1}.</span> ${esc(f.name)}</strong><small>${esc(sources[f.source]||f.source)} · ${fmt(f.calories)} ${tr("kkal")} per 100 g</small><small class="nutrients">${esc(nutrientText(f))}</small></div><div class="result-actions"><button class="icon danger" type="button" data-del-food="${esc(f.id)}" title="${words('Hapus dari katalog','Remove from catalog')}" aria-label="${words('Hapus','Delete')} ${esc(f.name)}">🗑</button><button class="icon" type="button" data-food="${i}" aria-label="${tr("Tambah")} ${esc(f.name)}">＋</button></div></div>`).join('')||("<p class=\"sub\">"+tr("Makanan belum ada. Tambahkan melalui Makanan pribadi.")+"</p>");
   $('#results').querySelectorAll('[data-food]').forEach(b=>b.onclick=()=>addFood(results[+b.dataset.food]));
+  $('#results').querySelectorAll('[data-del-food]').forEach(b=>b.onclick=async()=>{
+   const fid=b.dataset.delFood;
+   const target=results.find(x=>x.id===fid);
+   if(!window.confirm(words(`Hapus "${target?.name||''}" dari katalog makanan Anda? Riwayat jurnal lama tetap aman.`,`Remove "${target?.name||''}" from your catalog? Past journal logs stay intact.`)))return;
+   try{
+    const res=await api('/foods/'+encodeURIComponent(fid),'DELETE');
+    notice(res.mode==='deleted'?words('Makanan pribadi dihapus dari katalog.','Custom food deleted from catalog.'):words('Makanan dihapus dari katalog Anda (bisa dipulihkan kapan saja).','Food removed from your catalog (can be restored anytime).'));
+    search();
+   }catch(ex){notice(ex.message)}
+  });
   if(e.replacing){
    const extra=refs.filter(f=>!results.some(r=>r.id===f.id));
    e.choices.push(...extra);
@@ -65,7 +109,6 @@ async function search(){
    box.insertAdjacentHTML('beforeend',extra.map((f,i)=>`<div class="result"><div><strong><span class="food-number">${results.length+i+1}.</span> ${esc(f.name)}</strong><small>USDA SR Legacy · <a target="_blank" rel="noopener" href="https://fdc.nal.usda.gov/food-details/${esc(f.id)}/nutrients">FDC ${esc(f.id)}</a> · ${fmt(f.calories)} ${tr("kkal")} per 100 g</small><small>${esc(nutrientText(f))}</small></div><button type="button" data-ref="${i}">${tr("Gunakan")}</button></div>`).join(''));
    if(!results.length&&extra.length)box.querySelector('p.sub')?.remove();
    box.querySelectorAll('[data-ref]').forEach(b=>b.onclick=()=>addFood(extra[Number(b.dataset.ref)]));
-
   }
  }catch(ex){if(e===editor&&$('#results'))$('#results').textContent=ex.message}
 }
@@ -94,7 +137,7 @@ async function voiceFood(e,speech){
   strawberries:'stroberi',strawberry:'stroberi',papaya:'pepaya',guava:'jambu biji',spinach:'bayam',oat:'oats',
   'greek yogurt':'greek','greek yoghurt':'greek',tofu:'tahu',tempeh:'tempe','sesame oil':'minyak wijen',
   'olive oil':'minyak zaitun','soy sauce':'kecap asin','oyster sauce':'saus tiram','tomato sauce':'saus tomat',
-  'apple cider vinegar':'cuka apel','green beans':'buncis'
+  'apple cider vinegar':'cuka apel','green beans':'buncis',broccoli:'brokoli',carrot:'wortel',kale:'kangkung'
  };
  const query=synonyms[term]||term;
  e.query=query;e.refQuery=term;$('#query').value=query;const expected=e.seq+1;
@@ -139,6 +182,27 @@ async function preparePhoto(blob){
 window.addEventListener('rasa-camera',async({detail})=>{if(!$('#modal').open||!$('#preview'))return;
  if(detail.error){$('#scanerr').textContent=tr(detail.error);return}
  if(detail.base64){const data=Uint8Array.from(atob(detail.base64),c=>c.charCodeAt(0));await preparePhoto(new Blob([data],{type:'image/jpeg'}))}});
+window.addEventListener('macromate-barcode',({detail})=>{
+ if(detail?.code&&$('#barcode-input')){$('#barcode-input').value=detail.code;$('#barcode-lookup')?.click()}
+});
+function barcodeUI(){
+ const native=!!window.ReactNativeWebView;
+ $('#entry').innerHTML=`<p class="sub">${words('Masukkan 8–14 digit barcode produk kemasan untuk mengambil nilai gizi dari Open Food Facts.','Enter an 8–14 digit packaged food barcode to fetch nutrition from Open Food Facts.')}</p><div class="barcode-row"><input id="barcode-input" inputmode="numeric" maxlength="18" placeholder="Contoh: 8991002101234"><button class="btn" type="button" id="barcode-lookup">${words('Cari','Lookup')}</button></div>${native?`<button class="ghost" type="button" id="barcode-cam" style="margin-top:8px">${words('Pindai dengan kamera HP','Scan with phone camera')}</button>`:''}<p class="error" role="alert" id="barcode-err"></p><div id="barcode-res"></div>`;
+ if(native&&$('#barcode-cam'))$('#barcode-cam').onclick=()=>window.ReactNativeWebView.postMessage(JSON.stringify({action:'barcode'}));
+ $('#barcode-lookup').onclick=async()=>{
+  const code=$('#barcode-input').value.trim();
+  const err=$('#barcode-err'),box=$('#barcode-res');
+  err.textContent='';box.innerHTML='';
+  if(!code){err.textContent=words('Masukkan kode barcode terlebih dahulu.','Enter a barcode first.');return}
+  $('#barcode-lookup').disabled=true;
+  try{
+   const f=await api('/foods/barcode/'+encodeURIComponent(code));
+   box.innerHTML=`<div class="result"><div><strong>${esc(f.name)}</strong><small>Open Food Facts · ${fmt(f.calories)} ${tr("kkal")} per 100 g</small><small class="nutrients">${esc(nutrientText(f))}</small></div><button class="btn" type="button" id="barcode-add">＋ ${tr("Tambah")}</button></div>`;
+   $('#barcode-add').onclick=()=>{addFood(f);notice(words('Produk ditambahkan ke catatan.','Product added to log.'))};
+  }catch(ex){err.textContent=ex.message}
+  finally{$('#barcode-lookup').disabled=false}
+ };
+}
 function photoUI(){
  if(scanProvider==='disabled'){
   $('#entry').innerHTML=("<p class=\"sub\">"+tr("Pemindaian foto belum diaktifkan pada hosting ini. Pilih Cari makanan untuk mencatat porsi.")+"</p>");
@@ -160,16 +224,24 @@ function photoUI(){
 function show(){
  const e=editor,d=e.draft;
  modal(d?(tr("Periksa hasil foto")):(tr("Catat makan")),`${d?photoPanel():''}${select((tr("Waktu makan")),'meal_type',meals,e.type)}
- ${d?("<p class=\"badge\">"+tr("Estimasi Visual AI + Database Gizi")+"</p><p class=\"sub\">"+tr("Periksa setiap bahan dan gramnya. Centang tambahan seperti minyak hanya jika belum tercakup.")+"</p>"):`<div class="tabs"><button id="manual" class="${e.tab==='manual'?'active':''}">${tr("Cari makanan")}</button><button id="photoTab" class="${e.tab==='photo'?'active':''}">${tr("Pindai foto")}</button></div>`}
+ ${d?("<p class=\"badge\">"+tr("Estimasi Visual AI + Database Gizi")+"</p><p class=\"sub\">"+tr("Periksa setiap bahan dan gramnya. Centang tambahan seperti minyak hanya jika belum tercakup.")+"</p>"):`<div class="tabs"><button id="manual" class="${e.tab==='manual'?'active':''}">${tr("Cari makanan")}</button><button id="barcodeTab" class="${e.tab==='barcode'?'active':''}">Barcode</button><button id="photoTab" class="${e.tab==='photo'?'active':''}">${tr("Pindai foto")}</button></div>`}
  ${d&&!e.replacing?`<details class="extra-ingredients"><summary>${tr('Tambah bahan dari katalog')}</summary><div id="entry"></div></details>`:'<div id="entry"></div>'}<div id="cart" ${e.tab==='photo'&&!d?'hidden':''}><h3 style="margin:15px 0 4px">${tr("Isi catatan")}</h3><div id="basket"></div><p class="error" role="alert" id="saveerr"></p><button class="btn full" id="save">${tr("Simpan catatan")}</button></div>`);
  if(d){loadSnapshot(e,$('.scan-card'));bindTotalWeight(e,wireBasket)}
  $('[name=meal_type]').onchange=ev=>e.type=ev.target.value;
- if(!d){$('#manual').onclick=()=>{e.tab='manual';show()};$('#photoTab').onclick=()=>{if(scanProvider==='disabled'){notice((tr("Pemindaian foto belum diaktifkan. Gunakan pencatatan manual.")));return}if(e.rows.length&&!window.confirm((tr("Berpindah ke foto akan memulai catatan baru. Lanjutkan?"))))return;e.rows=[];e.tab='photo';show()}}
+ if(!d){
+  $('#manual').onclick=()=>{e.tab='manual';show()};
+  $('#barcodeTab').onclick=()=>{e.tab='barcode';show()};
+  $('#photoTab').onclick=()=>{if(scanProvider==='disabled'){notice((tr("Pemindaian foto belum diaktifkan. Gunakan pencatatan manual.")));return}if(e.rows.length&&!window.confirm((tr("Berpindah ke foto akan memulai catatan baru. Lanjutkan?"))))return;e.rows=[];e.tab='photo';show()};
+ }
  if(e.tab==='photo'&&!d)photoUI();
+ else if(e.tab==='barcode'&&!d)barcodeUI();
  else{
- $('#entry').innerHTML=`<label class="field">${e.replacing?(tr("Ganti")+" ")+esc(e.replacing.item_name)+(" "+tr("dengan")):d?(tr("Tambah bahan dari katalog")):(tr("Cari bahan atau masakan"))}<input id="query" placeholder="${tr("Misalnya nasi, tempe, atau telur")}" value="${esc(e.query)}"></label><button class="ghost voice-button" type="button" id="food-voice" aria-pressed="false">${words('Pilih bahan dengan suara','Choose an ingredient by voice')}</button><small class="fine">${words('Ucapkan “oats 40 gram” atau “pilih nomor dua”.','Say “oats 40 grams” or “choose number two”.')}</small><p class="voice-status" role="status"></p><div id="results" class="scroll"></div><button class="link" id="custom">＋ ${tr("Makanan pribadi")}</button>`;
- $('#custom').onclick=customForm;$('#query').oninput=ev=>{e.query=ev.target.value;e.refQuery=null;e.spokenGrams=null;search()};
+ $('#entry').innerHTML=`<div id="templates-bar"></div><label class="field">${e.replacing?(tr("Ganti")+" ")+esc(e.replacing.item_name)+(" "+tr("dengan")):d?(tr("Tambah bahan dari katalog")):(tr("Cari bahan atau masakan"))}<input id="query" placeholder="${tr("Misalnya nasi, kangkung, brokoli, atau telur")}" value="${esc(e.query)}"></label><button class="ghost voice-button" type="button" id="food-voice" aria-pressed="false">${words('Pilih bahan dengan suara','Choose an ingredient by voice')}</button><small class="fine">${words('Ucapkan “brokoli 100 gram” atau “pilih nomor dua”.','Say “broccoli 100 grams” or “choose number two”.')}</small><p class="voice-status" role="status"></p><div id="results" class="scroll"></div><div class="rowline" style="margin-top:8px"><button class="link" id="custom">＋ ${tr("Makanan pribadi")}</button><button class="link" id="hidden-cat">${words('Pulihkan katalog','Restore catalog')}</button></div>`;
+ $('#custom').onclick=customForm;
+ $('#hidden-cat').onclick=openHiddenCatalog;
+ $('#query').oninput=ev=>{e.query=ev.target.value;e.refQuery=null;e.spokenGrams=null;search()};
  bindVoice($('#food-voice'),$('#entry .voice-status'),speech=>voiceFood(e,speech));
+ loadTemplatesBar();
  const extra=$('.extra-ingredients');
  if(extra)extra.addEventListener('toggle',()=>{if(extra.open)search()});else search();
  }

@@ -3,7 +3,32 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 import re
 
-MealType = Literal["breakfast","lunch","dinner","snack"]
+MealType = Literal["breakfast", "lunch", "dinner", "snack"]
+
+COMMON_PASSWORDS = {
+    "password123!", "qwerty123!", "admin12345!", "1234567890a!",
+    "macromate123!", "vibefuel123!", "indonesia123!", "rahasia123!",
+}
+
+
+def validate_strong_password(value: str, email: str | None = None) -> str:
+    if len(value) < 10:
+        raise ValueError("Kata sandi minimal 10 karakter.")
+    if not re.search(r"[a-z]", value):
+        raise ValueError("Kata sandi harus mengandung huruf kecil.")
+    if not re.search(r"[A-Z]", value):
+        raise ValueError("Kata sandi harus mengandung huruf kapital.")
+    if not re.search(r"\d", value):
+        raise ValueError("Kata sandi harus mengandung angka.")
+    if not re.search(r"[^A-Za-z0-9]", value):
+        raise ValueError("Kata sandi harus mengandung simbol (contoh: !@#$%).")
+    if value.lower() in COMMON_PASSWORDS:
+        raise ValueError("Kata sandi terlalu umum. Gunakan kombinasi yang lebih unik.")
+    if email:
+        local = email.split("@", 1)[0].lower()
+        if len(local) >= 4 and local in value.lower():
+            raise ValueError("Kata sandi tidak boleh mengandung bagian dari alamat email.")
+    return value
 
 
 class Model(BaseModel):
@@ -25,9 +50,25 @@ class Login(Model):
 
 
 class Register(Login):
-    gender: Literal["male","female"]
+    gender: Literal["male", "female"]
     birth_date: date
     disclaimer: Literal[True]
+
+    @field_validator("password")
+    @classmethod
+    def strong_password(cls, value, info):
+        return validate_strong_password(value, info.data.get("email"))
+
+
+class ChangePassword(Model):
+    current_password: str = Field(min_length=8, max_length=128)
+    new_password: str = Field(min_length=10, max_length=128)
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=False)
+
+    @field_validator("new_password")
+    @classmethod
+    def strong_new_password(cls, value):
+        return validate_strong_password(value)
 
 
 class Refresh(Model):
@@ -35,53 +76,80 @@ class Refresh(Model):
 
 
 class Biometrics(Model):
-    weight_kg: float = Field(ge=25,le=300)
-    height_cm: float = Field(ge=100,le=250)
-    activity_level: Literal["sedentary","light","moderate","heavy","very_heavy"]
-    goal_type: Literal["maintain","lose","gain"]
-    macro_mode: Literal["general","active"]
+    weight_kg: float = Field(ge=25, le=300)
+    height_cm: float = Field(ge=100, le=250)
+    activity_level: Literal["sedentary", "light", "moderate", "heavy", "very_heavy"]
+    goal_type: Literal["maintain", "lose", "gain"]
+    macro_mode: Literal["general", "active"]
 
 
 class ProfileEdit(Biometrics):
     display_name: str = Field(max_length=100)
     birth_date: date
-    gender: Literal["male","female"]
+    gender: Literal["male", "female"]
 
 
 class Density(Model):
-    calories: float = Field(ge=0,le=1000)
-    carbs_g: float = Field(ge=0,le=100)
-    protein_g: float = Field(ge=0,le=100)
-    fat_g: float = Field(ge=0,le=100)
+    calories: float = Field(ge=0, le=1000)
+    carbs_g: float = Field(ge=0, le=100)
+    protein_g: float = Field(ge=0, le=100)
+    fat_g: float = Field(ge=0, le=100)
 
 
 class CatalogDensity(Density):
-    fiber_g: float | None = Field(default=None,ge=0,le=100)
+    fiber_g: float | None = Field(default=None, ge=0, le=100)
 
 
 class Food(CatalogDensity):
-    name: str = Field(min_length=1,max_length=100)
+    name: str = Field(min_length=1, max_length=100)
 
 
 class Portion(Model):
-    food_id: str | None = Field(default=None,max_length=100)
-    candidate: int | None = Field(default=None,ge=0,lt=24)
-    weight_g: float = Field(gt=0,le=3000)
-    cooking_method: str = Field(default="",max_length=60)
+    food_id: str | None = Field(default=None, max_length=100)
+    candidate: int | None = Field(default=None, ge=0, lt=24)
+    weight_g: float = Field(gt=0, le=3000)
+    cooking_method: str = Field(default="", max_length=60)
 
 
 class Meal(Model):
-    request_id: str | None = Field(default=None,min_length=8,max_length=128)
+    request_id: str | None = Field(default=None, min_length=8, max_length=128)
     meal_type: MealType
     logged_date: date
-    items: list[Portion] = Field(min_length=1,max_length=40)
+    items: list[Portion] = Field(min_length=1, max_length=40)
+
+
+class DuplicateMeal(Model):
+    logged_date: date | None = None
+    meal_type: MealType | None = None
+
+
+class WaterEntry(Model):
+    amount_ml: int = Field(gt=0, le=3000)
+    logged_date: date | None = None
+
+
+class TemplateItem(Model):
+    food_id: str = Field(min_length=1, max_length=100)
+    weight_g: float = Field(gt=0, le=3000)
+    cooking_method: str = Field(default="", max_length=60)
+
+
+class MealTemplateCreate(Model):
+    name: str = Field(min_length=1, max_length=80)
+    meal_type: MealType
+    items: list[TemplateItem] = Field(min_length=1, max_length=25)
+
+
+class PhotoDensity(Density):
+    fiber_g: float = Field(ge=0, le=100)
 
 
 class Detection(Model):
-    search_en: str = Field(default="",max_length=100)
-    item_name: str = Field(min_length=1,max_length=100)
+    per_100g: PhotoDensity
+    search_en: str = Field(default="", max_length=100)
+    item_name: str = Field(min_length=1, max_length=100)
     cooking_method: str = Field(max_length=60)
-    weight_g: float = Field(gt=0,le=3000)
+    weight_g: float = Field(gt=0, le=3000)
     optional: bool
 
 

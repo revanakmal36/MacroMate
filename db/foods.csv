@@ -71,3 +71,65 @@ BP042,Kerupuk kemplang goreng,tkpi_kemenkes,BP042,504,57.1,5.6,28.1,0.3
 BP044,Kerupuk mie kuning goreng,tkpi_kemenkes,BP044,476,71.3,0.1,21.1,4.2
 MY221010,Mie goreng (mi gandum matang),myfcd,221010,165,23.9,5.5,5.3,0.2
 EST-BP044,Kerupuk (perkiraan dari kerupuk mie kuning goreng),tkpi_estimate,BP044,476,71.3,0.1,21.1,4.2
+DR034,Kangkung segar,tkpi_kemenkes,DR034,28,3.9,3.4,0.7,2.0
+DR035,Kangkung tumis,tkpi_kemenkes,DR035,71,4.9,3.2,4.5,2.1
+DR066,Sawi putih segar,tkpi_kemenkes,DR066,13,2.2,1.5,0.2,1.0
+DR065,Sawi hijau segar,tkpi_kemenkes,DR065,28,4.0,2.3,0.3,2.5
+170390,Pakcoy (sawi sendok) segar,usda,170390,13,2.18,1.5,0.2,1.0
+DR024,Daun singkong rebus,tkpi_kemenkes,DR024,31,4.8,3.7,0.6,2.4
+DR022,Daun pepaya segar,tkpi_kemenkes,DR022,87,11.9,8.0,2.0,1.5
+DR019,Daun katuk segar,tkpi_kemenkes,DR019,59,9.9,6.4,1.0,1.5
+DR020,Daun kelor segar,tkpi_kemenkes,DR020,92,14.3,5.1,1.6,8.2
+DR069,Selada hijau segar,tkpi_kemenkes,DR069,18,2.9,1.2,0.2,1.8
+DR070,Seledri segar,tkpi_kemenkes,DR070,23,4.6,1.0,0.1,2.0
+DR038,Kemangi segar,tkpi_kemenkes,DR038,46,8.9,4.0,0.5,3.9
+DR029,Genjer segar,tkpi_kemenkes,DR029,33,6.2,1.7,0.2,1.8
+DR042,Kol (kubis) putih segar,tkpi_kemenkes,DR042,25,5.3,1.4,0.2,2.5
+169977,Kol ungu (kubis merah) segar,usda,169977,31,7.37,1.43,0.16,2.1
+DR005,Bayam rebus,tkpi_kemenkes,DR005,23,3.7,1.2,0.6,2.2
+170379,Brokoli segar,usda,170379,34,6.64,2.82,0.37,2.6
+170380,Brokoli kukus / rebus,usda,170380,35,7.18,2.38,0.41,3.3
+169986,Kembang kol (bunga kol) segar,usda,169986,25,4.97,1.92,0.28,2.0
+DR078,Wortel segar,tkpi_kemenkes,DR078,36,7.9,1.0,0.6,1.0
+170394,Wortel rebus,usda,170394,35,8.22,0.76,0.18,3.0
+DR033,Kacang panjang segar,tkpi_kemenkes,DR033,31,5.3,2.3,0.1,2.7
+DR014,Buncis rebus,tkpi_kemenkes,DR014,35,7.8,1.9,0.3,3.2
+DR074,Terong ungu segar,tkpi_kemenkes,DR074,28,5.5,1.1,0.2,2.1
+DR046,Labu siam segar,tkpi_kemenkes,DR046,30,6.7,0.6,0.1,6.2
+DR045,Labu kuning (waluh) segar,tkpi_kemenkes,DR045,51,10.0,1.7,0.5,2.7
+DR050,Mentimun (timun) segar,tkpi_kemenkes,DR050,8,1.4,0.2,0.2,0.3
+DR075,Tomat merah segar,tkpi_kemenkes,DR075,24,4.7,1.3,0.5,1.5
+DR057,Pare (peria) segar,tkpi_kemenkes,DR057,19,3.6,1.1,0.3,1.3
+DR055,Oyong (gambas) segar,tkpi_kemenkes,DR055,19,4.1,0.8,0.2,1.3
+170108,Paprika merah segar,usda,170108,31,6.03,0.99,0.3,2.1
+170427,Paprika hijau segar,usda,170427,20,4.64,0.86,0.17,1.7
+169260,Okra segar,usda,169260,33,7.45,1.93,0.19,3.2
+DR032,Jagung semi (putren) segar,tkpi_kemenkes,DR032,33,7.4,2.2,0.1,2.0
+168389,Asparagus segar,usda,168389,20,3.88,2.2,0.12,2.1
+DR052,Nangka muda (gori) segar,tkpi_kemenkes,DR052,51,11.3,2.0,0.4,2.6
+DR072,Tauge kacang hijau segar,tkpi_kemenkes,DR072,34,4.3,3.7,1.2,1.1
+DR073,Tauge kedelai segar,tkpi_kemenkes,DR073,67,6.4,9.0,2.6,1.5
+DR060,Rebung bambu segar,tkpi_kemenkes,DR060,27,5.2,2.6,0.3,2.2
+DR048,Lobak putih segar,tkpi_kemenkes,DR048,21,4.2,0.9,0.1,1.4
+DR031,Jamur tiram segar,tkpi_kemenkes,DR031,30,5.5,1.9,0.1,3.6
+DR030,Jamur kuping segar,tkpi_kemenkes,DR030,21,0.9,3.8,0.6,5.1
+169251,Jamur kancing (champignon) segar,usda,169251,22,3.26,3.09,0.34,1.0
+168411,Edamame rebus,usda,168411,121,8.91,11.91,5.2,5.2
+DR058,Petai segar,tkpi_kemenkes,DR058,92,15.4,5.4,1.1,2.0
+BP010,Kentang rebus,tkpi_kemenkes,BP010,87,20.1,1.9,0.1,1.8
+BP021,Ubi jalar kuning rebus,tkpi_kemenkes,BP021,114,26.8,1.6,0.4,2.5
+BP023,Ubi jalar ungu kukus,tkpi_kemenkes,BP023,123,27.9,1.8,0.7,3.0
+BP016,Singkong rebus,tkpi_kemenkes,BP016,154,36.8,1.0,0.3,1.8
+DR101,Sayur asem (kuah dan isi),tkpi_kemenkes,DR101,29,5.0,0.7,0.6,1.6
+DR102,Sayur sop bening,tkpi_kemenkes,DR102,27,4.2,1.3,0.6,1.5
+DR103,Capcay kuah sayuran,tkpi_kemenkes,DR103,67,6.3,3.2,3.2,2.2
+DR104,Gado-gado (sayur + bumbu kacang),tkpi_kemenkes,DR104,132,15.6,6.1,5.0,3.5
+DR105,Tumis buncis wortel,tkpi_kemenkes,DR105,74,7.6,2.1,3.9,2.4
+EP015,Ikan kembung segar,tkpi_kemenkes,EP015,125,2.2,21.3,3.4,0.0
+EP016,Ikan kembung panggang,tkpi_kemenkes,EP016,167,0.0,24.5,7.2,0.0
+EP028,Ikan tongkol segar,tkpi_kemenkes,EP028,100,8.0,13.7,1.5,0.0
+EP018,Ikan lele goreng,tkpi_kemenkes,EP018,240,0.0,18.2,18.4,0.0
+CP078,Tempe kukus,tkpi_kemenkes,CP078,193,12.7,19.8,8.3,1.4
+CP064,Tahu kukus,tkpi_kemenkes,CP064,82,1.2,10.5,4.5,0.1
+FP005,Telur dadar,tkpi_kemenkes,FP005,188,1.2,11.4,15.2,0.0
+FP006,Telur mata sapi (ceplok),tkpi_kemenkes,FP006,196,0.8,13.6,15.0,0.0
