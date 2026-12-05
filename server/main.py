@@ -175,6 +175,27 @@ def workout_recommendations(language: Literal["id", "en"] = "id", user=user_dep)
     return workouts.recommend_workouts(prof, language)
 
 
+from pydantic import BaseModel, Field
+
+class PersonalMenu(BaseModel):
+    title: str = Field(min_length=1, max_length=100, pattern=r"\S")
+    ingredients: str = Field(default="", max_length=2000)
+    method: str = Field(default="", max_length=3000)
+
+@api.get("/menu/personal")
+def personal_menus(user=user_dep):
+    with db() as c:
+        return c.all("SELECT id,title,ingredients,method FROM personal_menus WHERE user_id=? ORDER BY title,id",(user,))
+
+@api.post("/menu/personal",status_code=201)
+def save_personal_menu(body:PersonalMenu,user=user_dep):
+    menu = {k:v.strip() for k,v in body.model_dump().items()}
+    with db(True) as c:
+        mid = uid()
+        c.run("INSERT INTO personal_menus(id,user_id,title,ingredients,method) VALUES(?,?,?,?,?)",
+              (mid,user,menu["title"],menu["ingredients"],menu["method"]))
+    return dict(id=mid,**menu)
+
 @api.get("/menu/recommendations")
 def menu(
     q: str = Query("", max_length=180),
@@ -960,5 +981,7 @@ def export_report(days: int = Query(7, ge=1, le=90), user=user_dep):
     )
 
 
+from .weight import router as weight_router
+api.include_router(weight_router)
 app.include_router(api)
 app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="website")

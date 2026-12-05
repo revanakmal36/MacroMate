@@ -1,3 +1,4 @@
+import {confirmAction, discardInput} from './confirm-actions.js';
 import {tr,lang,locale} from './language.js?v=menu-2';
 import {$,esc,fmt,nutrientText,select,field,meals,sources,api,modal,close,notice,submit} from './core.js?v=menu-2';
 import {words,bindVoice,choiceNumber} from './voice.js?v=menu-2';
@@ -34,17 +35,17 @@ function wireBasket(){
   editor.refQuery=editor.replacing.reference_query||key;
   show();$('#query').focus();
  });
- box.querySelectorAll('[data-remove]').forEach(b=>b.onclick=()=>{editor.rows.splice(+b.dataset.remove,1);wireBasket()});
+ box.querySelectorAll('[data-remove]').forEach(b=>b.onclick=async()=>{if(!await confirmAction('Hapus bahan ini dari catatan makan?','Remove this ingredient from the meal?','Hapus','Remove'))return;editor.rows.splice(+b.dataset.remove,1);wireBasket()});
  box.querySelectorAll('[data-gr]').forEach(el=>el.oninput=()=>{const i=+el.dataset.gr,r=editor.rows[i];r.grams=Number(el.value)*approximate[r.unit];if(!editor.draft||r.food_id){box.querySelector(`[data-energy="${i}"]`).textContent=fmt(r.grams*r.per_100g.calories/100,1);box.querySelector(`[data-nutrients="${i}"]`).textContent=nutrientText(r.per_100g,r.grams);}box.querySelector(`[data-grams="${i}"]`).textContent=weightHint(r);updateSummary(editor)});
  box.querySelectorAll('[data-unit]').forEach(el=>el.onchange=()=>{const row=editor.rows[+el.dataset.unit];row.unit=el.value;wireBasket()});
  box.querySelectorAll('[data-include]').forEach(el=>el.onchange=()=>{editor.rows[+el.dataset.include].checked=el.checked;$('#saveerr').textContent='';updateSummary(editor)});
  updateSummary(editor);
 }
-function addFood(food){
+async function addFood(food){
  const previous=editor.replacing;
  const row={item_name:food.name,food_id:food.id,data_source_label:food.source,grams:editor.spokenGrams??previous?.grams??100,unit:food.id==='171287'?'butir':'g',checked:true,per_100g:food};
  editor.spokenGrams=null;
- if(previous){editor.rows[editor.rows.indexOf(previous)]=row;editor.replacing=null;editor.query='';show();return}
+ if(previous){if(!await confirmAction('Ganti bahan yang dipilih?','Replace the selected ingredient?','Ganti','Replace'))return false;editor.rows[editor.rows.indexOf(previous)]=row;editor.replacing=null;editor.query='';show();return}
  editor.rows.push(row);
  wireBasket();
 }
@@ -115,8 +116,8 @@ async function search(){
 async function voiceFood(e,speech){
  const status=$('#entry .voice-status');
  const number=choiceNumber(speech);
- function pick(food){
-  addFood(food);
+ async function pick(food){
+  if(await addFood(food)===false)return;
   const current=$('#entry .voice-status');
   if(current)current.textContent=words('Dipilih: ','Selected: ')+food.name;
  }
@@ -149,8 +150,8 @@ async function voiceFood(e,speech){
 }
 function customForm(){
  modal((tr("Makanan pribadi")),`<p class="sub">${tr("Salin nilai gizi per <strong>100 gram</strong> dari label atau resepmu.")}</p><form>${field((tr("Nama makanan")),'name','text','maxlength="100"')}${field((tr("Energi")+" ("+tr("kkal")+")"),'calories','number','step="any" min="0" max="1000"')}<div class="pair">${field((tr("Karbohidrat")+" (g)"),'carbs_g','number','step="any" min="0" max="100"')}${field('Protein (g)','protein_g','number','step="any" min="0" max="100"')}</div>${field((tr("Lemak")+" (g)"),'fat_g','number','step="any" min="0" max="100"')}<label class="field">${tr("Serat (g, opsional)")}<input name="fiber_g" type="number" step="any" min="0" max="100" placeholder="${tr("Kosongkan jika tidak tercantum")}"></label><p class="error" role="alert"></p><div class="actions"><button class="btn" type="submit">${tr("Simpan makanan")}</button><button class="ghost" type="button" id="back">${tr("Kembali")}</button></div></form>`);
- $('#back').onclick=show;
- submit($('#modal-body form'),async d=>{for(const k of ['calories','carbs_g','protein_g','fat_g'])d[k]=Number(d[k]);d.fiber_g=d.fiber_g===''?null:Number(d.fiber_g);const f=await api('/foods/custom','POST',d);show();addFood(f)});
+ $('#back').onclick=async()=>{const filled=[...$('#modal-body form').querySelectorAll('input')].some(i=>i.value);if(!filled||await discardInput())show()};
+ submit($('#modal-body form'),async d=>{for(const k of ['calories','carbs_g','protein_g','fat_g'])d[k]=Number(d[k]);d.fiber_g=d.fiber_g===''?null:Number(d.fiber_g);if(!await confirmAction('Simpan makanan ini ke katalog pribadi?','Save this food to your personal catalog?','Simpan','Save'))return;const f=await api('/foods/custom','POST',d);show();addFood(f)});
 }
 async function compress(blob){
  let url,bitmap;
@@ -209,14 +210,16 @@ function photoUI(){
   return;
  }
  const native=!!window.ReactNativeWebView;
- $('#entry').innerHTML=`<p class="sub">${tr("Foto makanan dari atas, lalu periksa bahan dan berat hasil estimasi.")}</p>${native?("<div class=\"actions\"><button class=\"ghost\" id=\"camera\">"+tr("Buka kamera")+"</button><button class=\"ghost\" id=\"gallery\">"+tr("Pilih dari galeri")+"</button></div>"):("<label class=\"field\">"+tr("Foto makanan")+"<input id=\"photo\" class=\"file-input\" type=\"file\" accept=\"image/jpeg,image/png,image/webp\"></label>")}<img id="preview" class="image-preview" alt="${tr("Foto yang akan dipindai")}" hidden>${scanProvider==='groq'?("<label class=\"check\"><input type=\"checkbox\" id=\"cloudconsent\">"+tr("Saya setuju mengirim foto ini ke Groq untuk dianalisis.")+"</label>"):''}<p class="error" role="alert" id="scanerr"></p><button class="btn full" id="scanbtn" disabled>${tr("Pindai foto")}</button>`;
+ const consent={groq:"Saya setuju mengirim foto ini ke Groq untuk dianalisis.",
+   gemini:"Saya setuju mengirim foto ini ke Google Gemini untuk dianalisis."}[scanProvider];
+ $('#entry').innerHTML=`<p class="sub">${tr("Foto makanan dari atas, lalu periksa bahan dan berat hasil estimasi.")}</p>${native?("<div class=\"actions\"><button class=\"ghost\" id=\"camera\">"+tr("Buka kamera")+"</button><button class=\"ghost\" id=\"gallery\">"+tr("Pilih dari galeri")+"</button></div>"):("<label class=\"field\">"+tr("Foto makanan")+"<input id=\"photo\" class=\"file-input\" type=\"file\" accept=\"image/jpeg,image/png,image/webp\"></label>")}<img id="preview" class="image-preview" alt="${tr("Foto yang akan dipindai")}" hidden><label class="field">${words("Nama atau ciri makanan (opsional)", "Food name or description (optional)")}<input id="food-hint" maxlength="120" placeholder="${words('Misalnya martabak manis keju dan meses','For example, sweet martabak with cheese and chocolate sprinkles')}"></label>${consent?("<label class=\"check\"><input type=\"checkbox\" id=\"cloudconsent\">"+tr(consent)+"</label>"):''}<p class="error" role="alert" id="scanerr"></p><button class="btn full" id="scanbtn" disabled>${tr("Pindai foto")}</button>`;
  if(native){for(const source of ['camera','gallery'])$('#'+source).onclick=()=>window.ReactNativeWebView.postMessage(JSON.stringify({action:'photo',source}))}
  else $('#photo').onchange=ev=>{if(ev.target.files[0])preparePhoto(ev.target.files[0])};
  if(editor.image)preparePhoto(editor.image);
  $('#scanbtn').onclick=async()=>{const e=editor;if(e.locked)return;
- if(scanProvider==='groq'&&!$('#cloudconsent')?.checked){$('#scanerr').textContent=(tr("Centang persetujuan untuk mengirim foto ini."));return}
+ if(consent&&!$('#cloudconsent')?.checked){$('#scanerr').textContent=(tr("Centang persetujuan untuk mengirim foto ini."));return}
  e.locked=true;const btn=$('#scanbtn');btn.disabled=true;btn.textContent=(tr("Menganalisis foto…"));
- const submittedImage=e.image;const form=new FormData();form.set('file',submittedImage,'meal.jpg');form.set('logged_date',e.day);form.set('meal_type',e.type);if(scanProvider==='groq')form.set('share_with_groq','true');
+ const submittedImage=e.image;const form=new FormData();form.set('file',submittedImage,'meal.jpg');form.set('food_hint',$('#food-hint').value.trim());form.set('logged_date',e.day);form.set('meal_type',e.type);if(consent)form.set('share_with_'+scanProvider,'true');
  try{const result=await api('/meals/scan','POST',form);if(e===editor&&$('#modal').open)reviewDraft(result,e.done,submittedImage);await e.done()}
  catch(ex){if(e===editor&&$('#scanerr'))$('#scanerr').textContent=ex.message}
  finally{e.locked=false;btn.disabled=false;btn.textContent=(tr("Pindai foto"))}};
@@ -257,6 +260,6 @@ function show(){
  if(d&&rows.some(r=>!r.food_id)){err.textContent=(tr("Gunakan Ganti bahan untuk mencocokkan bahan yang dipilih, atau hapus bahan tersebut."));return}
  if(rows.some(r=>!Number.isFinite(r.grams)||r.grams<=0||r.grams>3000)){err.textContent=(tr("Periksa porsi. Berat per item harus lebih dari 0 dan maksimal 3.000 gram."));return}
  btn.disabled=true;
- try{await api(d?`/meals/${d.id}/confirm`:'/meals/manual',d?'PUT':'POST',{request_id:e.request_id,meal_type:e.type,logged_date:e.day,items:rows.map(r=>({food_id:r.food_id||null,candidate:r.candidate??null,cooking_method:r.cooking_method||'',weight_g:r.grams}))});
+ try{if(!await confirmAction('Simpan catatan makan ini ke jurnal?','Save this meal to your journal?','Simpan','Save'))return;await api(d?`/meals/${d.id}/confirm`:'/meals/manual',d?'PUT':'POST',{request_id:e.request_id,meal_type:e.type,logged_date:e.day,items:rows.map(r=>({food_id:r.food_id||null,candidate:r.candidate??null,cooking_method:r.cooking_method||'',weight_g:r.grams}))});
  close();await e.done();notice((tr("Catatan makan tersimpan.")))}catch(ex){err.textContent=ex.message}finally{btn.disabled=false}};
 }
