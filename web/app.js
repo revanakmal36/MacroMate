@@ -1,4 +1,4 @@
-import './tanya-gizi.js?v=v2-4';
+import './tanya-gizi.js?v=v2-5';
 import {tr,lang,locale,setLanguage} from './language.js?v=menu-2';
 import {$,esc,fmt,nutrientText,today,meals,sources,field,select,session,setSession,api,modal,close,notice,submit,dateText} from './core.js?v=menu-2';
 import {openLog,reviewDraft,setScanProvider} from './log.js?v=menu-2';

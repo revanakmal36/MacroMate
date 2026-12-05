@@ -185,11 +185,23 @@ window.addEventListener('rasa-camera',async({detail})=>{if(!$('#modal').open||!$
 window.addEventListener('macromate-barcode',({detail})=>{
  if(detail?.code&&$('#barcode-input')){$('#barcode-input').value=detail.code;$('#barcode-lookup')?.click()}
 });
+let barcodeStream=null,barcodeTimer=null;
+function stopBarcodeCam(){
+ if(barcodeTimer){clearInterval(barcodeTimer);barcodeTimer=null}
+ if(barcodeStream){barcodeStream.getTracks().forEach(t=>t.stop());barcodeStream=null}
+ const wrap=$('#barcode-cam-wrap');if(wrap)wrap.hidden=true;
+}
+$('#modal')?.addEventListener('close',stopBarcodeCam);
 function barcodeUI(){
- const native=!!window.ReactNativeWebView;
- $('#entry').innerHTML=`<p class="sub">${words('Masukkan 8–14 digit barcode produk kemasan untuk mengambil nilai gizi dari Open Food Facts.','Enter an 8–14 digit packaged food barcode to fetch nutrition from Open Food Facts.')}</p><div class="barcode-row"><input id="barcode-input" inputmode="numeric" maxlength="18" placeholder="Contoh: 8991002101234"><button class="btn" type="button" id="barcode-lookup">${words('Cari','Lookup')}</button></div>${native?`<button class="ghost" type="button" id="barcode-cam" style="margin-top:8px">${words('Pindai dengan kamera HP','Scan with phone camera')}</button>`:''}<p class="error" role="alert" id="barcode-err"></p><div id="barcode-res"></div>`;
- if(native&&$('#barcode-cam'))$('#barcode-cam').onclick=()=>window.ReactNativeWebView.postMessage(JSON.stringify({action:'barcode'}));
- $('#barcode-lookup').onclick=async()=>{
+ stopBarcodeCam();
+ const canLive=Boolean(navigator.mediaDevices?.getUserMedia);
+ $('#entry').innerHTML=`<p class="sub">${words('Pindai langsung dengan kamera atau ketik 8–14 digit barcode kemasan untuk mengambil nilai gizi dari Open Food Facts.','Scan with your camera or type an 8–14 digit packaged barcode to fetch nutrition from Open Food Facts.')}</p>
+ <div class="barcode-row"><input id="barcode-input" inputmode="numeric" maxlength="18" placeholder="Contoh: 8991002101234"><button class="btn" type="button" id="barcode-lookup">${words('Cari','Lookup')}</button></div>
+ ${canLive?`<div class="actions" style="margin-top:8px"><button class="ghost" type="button" id="barcode-start">📷 ${words('Scan barcode dengan kamera','Scan barcode with camera')}</button></div>
+ <div id="barcode-cam-wrap" class="barcode-cam-wrap" hidden><video id="barcode-video" playsinline muted autoplay></video><div class="barcode-guide"></div><button class="ghost" type="button" id="barcode-stop" style="margin-top:8px">${words('Hentikan kamera','Stop camera')}</button></div>`:''}
+ <p class="fine" id="barcode-status" role="status"></p><p class="error" role="alert" id="barcode-err"></p><div id="barcode-res"></div>`;
+
+ const lookup=async()=>{
   const code=$('#barcode-input').value.trim();
   const err=$('#barcode-err'),box=$('#barcode-res');
   err.textContent='';box.innerHTML='';
@@ -202,6 +214,40 @@ function barcodeUI(){
   }catch(ex){err.textContent=ex.message}
   finally{$('#barcode-lookup').disabled=false}
  };
+ $('#barcode-lookup').onclick=lookup;
+ if($('#barcode-stop'))$('#barcode-stop').onclick=stopBarcodeCam;
+ if($('#barcode-start'))$('#barcode-start').onclick=async()=>{
+  const err=$('#barcode-err'),st=$('#barcode-status');
+  err.textContent='';st.textContent='';
+  if(!('BarcodeDetector' in window)){
+   err.textContent=words('Browser ini belum mendukung deteksi barcode kamera otomatis (gunakan Chrome/Edge Android/Desktop, atau ketik nomor barcode secara manual).','This browser does not support automatic camera barcode detection yet (use Chrome/Edge or enter the digits manually).');
+   return;
+  }
+  try{
+   const detector=new window.BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e','code_128']});
+   barcodeStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+   const video=$('#barcode-video');
+   video.srcObject=barcodeStream;
+   $('#barcode-cam-wrap').hidden=false;
+   st.textContent=words('Arahkan kamera ke garis barcode kemasan…','Point the camera at the package barcode…');
+   barcodeTimer=setInterval(async()=>{
+    if(!video.isConnected||video.readyState<2)return;
+    try{
+     const found=await detector.detect(video);
+     if(found?.length&&found[0].rawValue){
+      const code=found[0].rawValue;
+      stopBarcodeCam();
+      $('#barcode-input').value=code;
+      st.textContent=words('Barcode terbaca: ','Barcode detected: ')+code;
+      lookup();
+     }
+    }catch{}
+   },350);
+  }catch{
+   stopBarcodeCam();
+   err.textContent=words('Izin kamera ditolak atau kamera tidak tersedia.','Camera permission denied or camera unavailable.');
+  }
+ };
 }
 function photoUI(){
  if(scanProvider==='disabled'){
@@ -209,14 +255,14 @@ function photoUI(){
   return;
  }
  const native=!!window.ReactNativeWebView;
- $('#entry').innerHTML=`<p class="sub">${tr("Foto makanan dari atas, lalu periksa bahan dan berat hasil estimasi.")}</p>${native?("<div class=\"actions\"><button class=\"ghost\" id=\"camera\">"+tr("Buka kamera")+"</button><button class=\"ghost\" id=\"gallery\">"+tr("Pilih dari galeri")+"</button></div>"):("<label class=\"field\">"+tr("Foto makanan")+"<input id=\"photo\" class=\"file-input\" type=\"file\" accept=\"image/jpeg,image/png,image/webp\"></label>")}<img id="preview" class="image-preview" alt="${tr("Foto yang akan dipindai")}" hidden>${scanProvider==='groq'?("<label class=\"check\"><input type=\"checkbox\" id=\"cloudconsent\">"+tr("Saya setuju mengirim foto ini ke Groq untuk dianalisis.")+"</label>"):''}<p class="error" role="alert" id="scanerr"></p><button class="btn full" id="scanbtn" disabled>${tr("Pindai foto")}</button>`;
+ $('#entry').innerHTML=`<p class="sub">${tr("Foto makanan dari atas, lalu periksa bahan dan berat hasil estimasi.")}</p>${native?("<div class=\"actions\"><button class=\"ghost\" id=\"camera\">"+tr("Buka kamera")+"</button><button class=\"ghost\" id=\"gallery\">"+tr("Pilih dari galeri")+"</button></div>"):("<label class=\"field\">"+tr("Foto makanan")+"<input id=\"photo\" class=\"file-input\" type=\"file\" accept=\"image/jpeg,image/png,image/webp\"></label>")}<img id="preview" class="image-preview" alt="${tr("Foto yang akan dipindai")}" hidden>${(scanProvider==='groq'||scanProvider==='gemini')?(`<label class="check"><input type="checkbox" id="cloudconsent"><span>${words(`Saya setuju mengirim foto ini ke ${scanProvider==='gemini'?'Gemini':'Groq'} untuk dipelajari dan dianalisis.`,`I agree to send this photo to ${scanProvider==='gemini'?'Gemini':'Groq'} for analysis.`)}</span></label>`):''}<p class="error" role="alert" id="scanerr"></p><button class="btn full" id="scanbtn" disabled>${tr("Pindai foto")}</button>`;
  if(native){for(const source of ['camera','gallery'])$('#'+source).onclick=()=>window.ReactNativeWebView.postMessage(JSON.stringify({action:'photo',source}))}
  else $('#photo').onchange=ev=>{if(ev.target.files[0])preparePhoto(ev.target.files[0])};
  if(editor.image)preparePhoto(editor.image);
  $('#scanbtn').onclick=async()=>{const e=editor;if(e.locked)return;
- if(scanProvider==='groq'&&!$('#cloudconsent')?.checked){$('#scanerr').textContent=(tr("Centang persetujuan untuk mengirim foto ini."));return}
+ if((scanProvider==='groq'||scanProvider==='gemini')&&!$('#cloudconsent')?.checked){$('#scanerr').textContent=(tr("Centang persetujuan untuk mengirim foto ini."));return}
  e.locked=true;const btn=$('#scanbtn');btn.disabled=true;btn.textContent=(tr("Menganalisis foto…"));
- const submittedImage=e.image;const form=new FormData();form.set('file',submittedImage,'meal.jpg');form.set('logged_date',e.day);form.set('meal_type',e.type);if(scanProvider==='groq')form.set('share_with_groq','true');
+ const submittedImage=e.image;const form=new FormData();form.set('file',submittedImage,'meal.jpg');form.set('logged_date',e.day);form.set('meal_type',e.type);if(scanProvider==='groq'||scanProvider==='gemini'){form.set('share_with_groq','true');form.set('share_with_ai','true');}
  try{const result=await api('/meals/scan','POST',form);if(e===editor&&$('#modal').open)reviewDraft(result,e.done,submittedImage);await e.done()}
  catch(ex){if(e===editor&&$('#scanerr'))$('#scanerr').textContent=ex.message}
  finally{e.locked=false;btn.disabled=false;btn.textContent=(tr("Pindai foto"))}};
@@ -229,9 +275,9 @@ function show(){
  if(d){loadSnapshot(e,$('.scan-card'));bindTotalWeight(e,wireBasket)}
  $('[name=meal_type]').onchange=ev=>e.type=ev.target.value;
  if(!d){
-  $('#manual').onclick=()=>{e.tab='manual';show()};
+  $('#manual').onclick=()=>{stopBarcodeCam();e.tab='manual';show()};
   $('#barcodeTab').onclick=()=>{e.tab='barcode';show()};
-  $('#photoTab').onclick=()=>{if(scanProvider==='disabled'){notice((tr("Pemindaian foto belum diaktifkan. Gunakan pencatatan manual.")));return}if(e.rows.length&&!window.confirm((tr("Berpindah ke foto akan memulai catatan baru. Lanjutkan?"))))return;e.rows=[];e.tab='photo';show()};
+  $('#photoTab').onclick=()=>{stopBarcodeCam();if(scanProvider==='disabled'){notice((tr("Pemindaian foto belum diaktifkan. Gunakan pencatatan manual.")));return}if(e.rows.length&&!window.confirm((tr("Berpindah ke foto akan memulai catatan baru. Lanjutkan?"))))return;e.rows=[];e.tab='photo';show()};
  }
  if(e.tab==='photo'&&!d)photoUI();
  else if(e.tab==='barcode'&&!d)barcodeUI();

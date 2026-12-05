@@ -793,12 +793,15 @@ async def scan(
     meal_type: MealType = Form(...),
     logged_date: date = Form(...),
     share_with_groq: bool = Form(False),
+    share_with_ai: bool = Form(False),
     user=user_dep,
 ):
-    if vision.provider() == "disabled":
+    active_prov = vision.provider()
+    if active_prov == "disabled":
         raise HTTPException(503, "Pemindaian foto belum diaktifkan pada hosting ini.")
-    if vision.provider() == "groq" and not share_with_groq:
-        raise HTTPException(422, "Setujui pengiriman foto ke Groq untuk pemindaian ini.")
+    if active_prov in ("groq", "gemini") and not (share_with_groq or share_with_ai):
+        prov_label = "Gemini" if active_prov == "gemini" else "Groq"
+        raise HTTPException(422, f"Setujui pengiriman foto ke {prov_label} untuk pemindaian ini.")
     day = checked_day(logged_date)
     raw = await file.read(2_000_001)
     if len(raw) > 2_000_000:

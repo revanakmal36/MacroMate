@@ -1,9 +1,10 @@
-"""Conversational nutrition, menu, and workout assistant grounded in server-owned evidence."""
+"""Responsive, natural nutrition, workout, and health assistant powered by Gemini/Groq/Ollama."""
 import json
+import logging
 import os
 import re
-from urllib.parse import quote_plus
 from typing import Literal
+from urllib.parse import quote_plus
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -13,66 +14,61 @@ from .models import Biometrics
 from .nutrition import NUTRIENTS, calculate, today
 
 router = APIRouter()
+logger = logging.getLogger("uvicorn.error")
 
-# Authoritative scientific & guideline evidence keys.
 EVIDENCE = {
     "protein": (
         "EFSA · Dietary Reference Values for protein",
         "https://doi.org/10.2903/j.efsa.2012.2557",
-        "Population reference intake for healthy adults: 0.83 g/kg/day. This is a population reference, not an individual prescription.",
+        "Population reference intake for healthy adults: 0.83 g/kg/day.",
     ),
     "training": (
         "Morton et al. · British Journal of Sports Medicine",
         "https://doi.org/10.1136/bjsports-2017-097608",
-        "In healthy adults undertaking resistance training, the estimated average breakpoint for extra fat-free mass gains was about 1.6 g total protein/kg/day.",
+        "For resistance-trained healthy adults, muscle gain benefits plateau around ~1.6 g protein/kg/day.",
     ),
     "diet": (
         "WHO · Healthy diet",
         "https://www.who.int/news-room/fact-sheets/detail/healthy-diet",
-        "Adults: aim for at least 25 g naturally occurring dietary fibre and 400 g fruit and vegetables per day. Favour whole grains, vegetables, fruits and pulses. Limit free sugars to under 10% of daily energy and salt to under 5 g/day.",
+        "Aim for >=25 g dietary fibre and >=400 g fruits/vegetables daily; limit free sugars <10% energy and salt <5 g/day.",
     ),
     "energy": (
         "Hall et al. · The Lancet",
         "https://doi.org/10.1016/S0140-6736(11)60812-X",
-        "Changes in body weight depend on energy imbalance over time and changing expenditure. A single day's logged gap from an estimated target alone cannot predict weight change.",
+        "Body weight changes depend on energy balance over time rather than a single day's intake.",
     ),
     "intake": (
         "NHS · Malnutrition",
         "https://www.nhs.uk/conditions/malnutrition/",
-        "Persistent inadequate intake can lead to undernutrition. Seek professional assessment for unintentional weight loss or concern about undernutrition.",
+        "Persistent inadequate intake can lead to undernutrition; seek medical advice for unintentional weight loss.",
     ),
     "photo": (
-        "AI for Dietary Assessment Based on Food Images · Scoping Review",
+        "AI for Dietary Assessment · Scoping Review",
         "https://pubmed.ncbi.nlm.nih.gov/39546777/",
-        "Food identification and portion estimation from photos can introduce error. An image is not a precise measurement of weight or nutritional composition.",
+        "Photo-based portion estimates can carry error; review grams before logging.",
     ),
     "activity": (
         "WHO · Physical Activity Guidelines (2020)",
         "https://www.who.int/publications/i/item/9789240015128",
-        "Adults aged 18-64 should do at least 150-300 minutes of moderate-intensity aerobic activity per week, plus muscle-strengthening activities on 2 or more days per week.",
+        "Adults should aim for 150–300 min/week moderate aerobic activity plus >=2 days/week muscle strengthening.",
     ),
     "menu": (
         "MacroMate · Katalog Gizi TKPI & USDA",
         "https://repository.kemkes.go.id/book/777",
-        "Recommended meals are calculated directly from the user's active calorie target and verified TKPI/USDA catalog foods.",
-    ),
-    "app": (
-        "MacroMate",
-        "",
-        "The journal uses logged portions. The chatbot can recommend meals from the MacroMate catalog and exercises from the MacroMate workout guide, but cannot diagnose illness or prescribe medical diets.",
+        "Meal suggestions are computed from TKPI Kemenkes 2017 & USDA SR Legacy.",
     ),
 }
 
 MENU_KEYWORDS = (
     "menu", "resep", "makan siang", "sarapan", "makan malam", "camilan", "snack",
-    "makan apa", "lauk", "sayur", "breakfast", "lunch", "dinner", "recipe", "meal",
+    "makan apa", "lauk", "breakfast", "lunch", "dinner", "recipe", "meal",
     "rekomendasi makan", "ide makan", "saran makan",
 )
 WORKOUT_KEYWORDS = (
     "olahraga", "latihan", "gerakan", "workout", "exercise", "gym", "kardio", "cardio",
-    "lari", "jogging", "push up", "push-up", "squat", "plank", "perut", "otot",
-    "stamina", "stretching", "peregangan", "fleksibilitas", "bakar lemak", "di rumah",
-    "tanpa alat", "bodyweight", "aktivitas fisik", "fitness",
+    "lari", "jogging", "push up", "push-up", "squat", "plank", "otot", "stamina",
+    "stretching", "peregangan", "fleksibilitas", "bakar lemak", "di rumah", "tanpa alat",
+    "bodyweight", "aktivitas fisik", "fitness",
 )
 
 
@@ -89,9 +85,29 @@ class Question(BaseModel):
 
 
 class Answer(BaseModel):
-    text: str = Field(min_length=1, max_length=3000)
-    sources: list[str] = Field(max_length=9)
-    supported: bool
+    text: str = Field(min_length=1, max_length=3500)
+    sources: list[str] = Field(default_factory=list, max_length=9)
+
+
+def _parse_answer(raw: str) -> Answer:
+    cleaned = raw.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    try:
+        data = json.loads(cleaned)
+        if isinstance(data, dict) and data.get("text"):
+            raw_sources = data.get("sources") or []
+            if not isinstance(raw_sources, list):
+                raw_sources = []
+            valid_sources = [str(k) for k in raw_sources if str(k) in EVIDENCE]
+            return Answer(text=str(data["text"]).strip(), sources=valid_sources)
+    except (ValueError, TypeError):
+        pass
+    # Fallback: if model returned plain conversational text instead of JSON, still use it!
+    if cleaned:
+        return Answer(text=cleaned[:3500], sources=[])
+    raise ValueError("Empty model response")
 
 
 def _detect_meal_type(q: str) -> str:
@@ -134,7 +150,7 @@ def _daily_context(user_id: str) -> dict | None:
     day = str(today())
     with db() as c:
         target = c.one(
-            """SELECT t.target_calories, t.carbs_g, t.protein_g, t.fat_g, b.goal_type, b.macro_mode
+            """SELECT t.target_calories, t.carbs_g, t.protein_g, t.fat_g, b.goal_type, b.macro_mode, b.weight_kg, b.target_weight_kg
                FROM daily_targets t JOIN user_biometrics b ON b.id=t.biometric_id
                WHERE t.user_id=? AND t.effective_date<=? ORDER BY t.revision DESC LIMIT 1""",
             (user_id, day),
@@ -163,6 +179,8 @@ def _daily_context(user_id: str) -> dict | None:
     return {
         "date": day,
         "goal_type": target["goal_type"],
+        "weight_kg": target["weight_kg"],
+        "target_weight_kg": target.get("target_weight_kg"),
         "target_calories": round(float(target["target_calories"]), 1),
         "consumed": consumed,
         "remaining": remaining,
@@ -195,20 +213,11 @@ def _workout_suggestions(user_id: str, question: str, lang: str) -> dict | None:
 
 def _format_menu_fallback(meal: str, items: list[dict], ctx: dict | None, lang: str) -> dict:
     en = lang == "en"
-    meal_names = {
-        "breakfast": ("sarapan", "breakfast"),
-        "lunch": ("makan siang", "lunch"),
-        "dinner": ("makan malam", "dinner"),
-        "snack": ("camilan", "snack"),
-    }
+    meal_names = {"breakfast": ("sarapan", "breakfast"), "lunch": ("makan siang", "lunch"), "dinner": ("makan malam", "dinner"), "snack": ("camilan", "snack")}
     mlabel = meal_names.get(meal, ("makan", "meal"))[1 if en else 0]
     if not items:
         return {
-            "text": (
-                "Please complete your profile biometrics first so I can calculate personalized meal recommendations."
-                if en
-                else "Lengkapi data profil & target berat badanmu terlebih dahulu agar saya bisa menghitung rekomendasi menu yang pas."
-            ),
+            "text": "Lengkapi data profilmu terlebih dahulu agar saya bisa menghitung rekomendasi menu." if not en else "Complete your profile first for personalized meal ideas.",
             "sources": [],
             "mode": "menu_guide",
         }
@@ -216,16 +225,11 @@ def _format_menu_fallback(meal: str, items: list[dict], ctx: dict | None, lang: 
     if ctx:
         rem = ctx["remaining"]
         lines.append(
-            f"Based on your profile (remaining today: ~{rem['calories']} kcal, protein {rem['protein_g']} g), here are {mlabel} ideas:"
-            if en
-            else f"Berdasarkan profilmu (sisa target hari ini: ~{rem['calories']} kkal, protein {rem['protein_g']} g), berikut rekomendasi menu {mlabel}:"
+            f"Dengan sisa target hari ini sekitar {rem['calories']} kkal (protein {rem['protein_g']} g), berikut rekomendasi {mlabel}:"
+            if not en else f"With ~{rem['calories']} kcal remaining today (protein {rem['protein_g']} g), here are {mlabel} ideas:"
         )
     else:
-        lines.append(
-            f"Here are personalized {mlabel} recommendations tailored to your daily calorie target:"
-            if en
-            else f"Berikut rekomendasi menu {mlabel} yang sudah disesuaikan dengan target kalorimu:"
-        )
+        lines.append(f"Berikut rekomendasi menu {mlabel} sesuai target kalorimu:" if not en else f"Here are {mlabel} recommendations for your target:")
     sources = [{"name": EVIDENCE["menu"][0], "url": EVIDENCE["menu"][1]}]
     for idx, r in enumerate(items, 1):
         tot = r["totals"]
@@ -233,31 +237,17 @@ def _format_menu_fallback(meal: str, items: list[dict], ctx: dict | None, lang: 
         lines.append(
             f"{idx}. {r['title']} — {round(tot['calories'])} {'kcal' if en else 'kkal'} "
             f"(Protein {round(tot['protein_g'], 1)} g, {'Carbs' if en else 'Karbo'} {round(tot['carbs_g'], 1)} g, "
-            f"{'Fat' if en else 'Lemak'} {round(tot['fat_g'], 1)} g)\n"
-            f"   {'Ingredients' if en else 'Bahan'}: {ing_str}"
+            f"{'Fat' if en else 'Lemak'} {round(tot['fat_g'], 1)} g)\n   {'Ingredients' if en else 'Bahan'}: {ing_str}"
         )
         q_yt = quote_plus(("recipe " if en else "resep ") + r["title"])
         sources.append({"name": f"YouTube: {r['title']}", "url": f"https://www.youtube.com/results?search_query={q_yt}"})
-    lines.append(
-        "You can log any of these directly from the Menu tab."
-        if en
-        else "Kamu juga bisa langsung mencatat resep ini dalam 1 klik lewat tab Menu."
-    )
     return {"text": "\n\n".join(lines), "sources": sources[:4], "mode": "menu_guide"}
 
 
 def _format_workout_fallback(plan: dict | None, lang: str) -> dict:
     en = lang == "en"
     if not plan:
-        return {
-            "text": (
-                "Complete your profile first so I can tailor workout routines to your body goal."
-                if en
-                else "Lengkapi profil terlebih dahulu agar saya bisa menyesuaikan rekomendasi gerakan olahraga dengan tujuan badanmu."
-            ),
-            "sources": [],
-            "mode": "workout_guide",
-        }
+        return {"text": "Lengkapi profil terlebih dahulu untuk saran olahraga." if not en else "Complete your profile first for workout suggestions.", "sources": [], "mode": "workout_guide"}
     lines = [
         f"{'Workout plan' if en else 'Rekomendasi olahraga'}: {plan['title']} "
         f"({'Cardio' if en else 'Kardio'} {plan['weekly_cardio_min'][0]}–{plan['weekly_cardio_min'][1]} {'min/wk' if en else 'menit/minggu'}, "
@@ -271,15 +261,10 @@ def _format_workout_fallback(plan: dict | None, lang: str) -> dict:
             lines.append(f"  - {ex['name']} ({ex['sets_reps']}): {step_preview}")
             if len(sources) < 4:
                 sources.append({"name": f"YouTube: {ex['name']}", "url": ex["youtube_url"]})
-    lines.append(
-        "Open the Workouts tab for full step-by-step tutorials and Google/YouTube links."
-        if en
-        else "Buka tab Olahraga untuk melihat tutorial lengkap tiap gerakan beserta tautan Google & YouTube."
-    )
     return {"text": "\n".join(lines), "sources": sources[:4], "mode": "workout_guide"}
 
 
-def _reference_reply(user_id: str, question: str, lang: str, ctx: dict | None, wants_menu: bool, wants_workout: bool) -> dict:
+def _offline_fallback(user_id: str, question: str, lang: str, ctx: dict | None, wants_menu: bool, wants_workout: bool) -> dict:
     if wants_menu:
         meal, items = _menu_suggestions(user_id, question, lang)
         return _format_menu_fallback(meal, items, ctx, lang)
@@ -289,66 +274,83 @@ def _reference_reply(user_id: str, question: str, lang: str, ctx: dict | None, w
 
     q = question.casefold()
     en = lang == "en"
-    if ctx and any(w in q for w in ("sisa", "remaining", "hari ini", "today", "kurang", "target")):
-        rem = ctx["remaining"]
-        text = (
-            f"Today's remaining estimate: {rem['calories']} kcal (protein {rem['protein_g']} g, carbs {rem['carbs_g']} g, fat {rem['fat_g']} g), "
-            f"with {ctx['water_ml']} ml water logged. Prioritize vegetables, whole grains, and lean protein."
-            if en
-            else f"Perkiraan sisa target hari ini: {rem['calories']} kkal (protein {rem['protein_g']} g, karbo {rem['carbs_g']} g, lemak {rem['fat_g']} g), "
-            f"serta air minum tercatat {ctx['water_ml']} ml. Utamakan sayur, protein tanpa lemak, dan karbohidrat utuh."
-        )
-        return {"text": text, "sources": [{"name": EVIDENCE["diet"][0], "url": EVIDENCE["diet"][1]}], "mode": "reference_fallback"}
+    if any(w in q for w in ("apa kabar", "how are you", "gimana kabar", "kabarmu")):
+        return {
+            "text": "Kabar baik! Siap menemani target gizi dan olahragamu hari ini. Ada yang mau ditanyakan soal makanan, makro, atau latihan?"
+            if not en else "Doing great! Ready to help with your nutrition and workouts today. What would you like to ask?",
+            "sources": [],
+            "mode": "conversation",
+        }
+    if any(w in q for w in ("carb", "karbo", "nasi", "roti", "gula")):
+        return {
+            "text": (
+                "Karbohidrat bukan musuh—ia sumber energi utama tubuh dan otak, terutama jika kamu aktif atau ingin menaikkan massa otot. "
+                "Yang terpenting adalah porsi sesuai target kalori harian serta kualitasnya: utamakan karbohidrat kompleks tinggi serat "
+                "(nasi merah, oat, kentang, ubi, buah, sayur) dan batasi gula bebas di bawah 10% energi harian (WHO). "
+                "Makan karbo berlebihan melampaui kebutuhan kalori harian baru dapat memicu surplus energi dan kenaikan lemak."
+                if not en else
+                "Carbs aren't inherently bad—they are your body's main energy source, especially if you're active or building muscle. "
+                "What matters is total calorie balance and quality: prioritize high-fiber whole carbs (oats, brown rice, potatoes, fruits, vegetables) "
+                "and keep free sugars under 10% of daily energy (WHO)."
+            ),
+            "sources": [{"name": EVIDENCE["diet"][0], "url": EVIDENCE["diet"][1]}, {"name": EVIDENCE["energy"][0], "url": EVIDENCE["energy"][1]}],
+            "mode": "reference_fallback",
+        }
     if any(w in q for w in ("protein", "otot", "muscle")):
-        keys = ["protein", "training"]
-        text = (
-            "EFSA sets a general population reference of 0.83 g protein/kg/day for healthy adults, while resistance-training studies report benefits leveling off around 1.6 g/kg/day."
-            if en
-            else "EFSA menetapkan rujukan umum 0,83 g protein/kg BB/hari untuk dewasa sehat, sedangkan studi latihan beban melaporkan manfaat tambahan mulai mendatar di sekitar 1,6 g/kg BB/hari."
-        )
-    elif any(w in q for w in ("serat", "sayur", "fiber", "buah", "gula", "garam")):
-        keys = ["diet"]
-        text = (
-            "WHO recommends at least 25 g of naturally occurring dietary fibre and 400 g of fruits and vegetables per day, keeping free sugars under 10% of energy and salt under 5 g/day."
-            if en
-            else "WHO menganjurkan minimal 25 g serat pangan alami dan 400 g sayur serta buah per hari, membatasi gula bebas di bawah 10% energi dan garam di bawah 5 g/hari."
-        )
-    else:
-        keys = ["energy", "app"]
-        text = (
-            "Ask me about daily nutrition, meal recommendations (e.g., 'lunch ideas'), or workout movements (e.g., 'home workout for fat loss')."
-            if en
-            else "Kamu bisa menanyakan info gizi, rekomendasi menu makan (misal: 'rekomendasi menu makan siang'), atau gerakan olahraga (misal: 'gerakan olahraga di rumah untuk menurunkan berat badan')."
-        )
+        return {
+            "text": "EFSA menetapkan rujukan umum 0,83 g protein/kg BB/hari untuk dewasa sehat, sedangkan studi latihan beban melaporkan manfaat pembentukan otot mulai optimal di sekitar 1,6 g/kg BB/hari."
+            if not en else "EFSA sets a general reference of 0.83 g protein/kg/day for healthy adults, while resistance-training studies show lean mass gains plateau around ~1.6 g/kg/day.",
+            "sources": [{"name": EVIDENCE["protein"][0], "url": EVIDENCE["protein"][1]}, {"name": EVIDENCE["training"][0], "url": EVIDENCE["training"][1]}],
+            "mode": "reference_fallback",
+        }
+    if any(w in q for w in ("lemak", "fat", "minyak", "gorengan")):
+        return {
+            "text": "Lemak tetap dibutuhkan tubuh (sekitar 20–30% energi harian) untuk hormon dan penyerapan vitamin A, D, E, K. Utamakan lemak tak jenuh (alpukat, ikan, kacang, minyak zaitun) dan batasi lemak jenuh serta lemak trans."
+            if not en else "Healthy fats (about 20–30% of daily calories) support hormones and vitamin absorption. Favor unsaturated sources like avocado, fish, nuts, and olive oil.",
+            "sources": [{"name": EVIDENCE["diet"][0], "url": EVIDENCE["diet"][1]}],
+            "mode": "reference_fallback",
+        }
+    if any(w in q for w in ("air", "minum", "hidrasi", "water")):
+        return {
+            "text": "Kebutuhan cairan harian umumnya sekitar 30–35 ml per kg berat badan (sekitar 2–2,5 liter/hari), dan perlu ditambah saat cuaca panas atau berolahraga."
+            if not en else "Daily fluid needs are generally around 30–35 ml per kg body weight (~2–2.5 L/day), plus extra when exercising or in hot weather.",
+            "sources": [],
+            "mode": "reference_fallback",
+        }
     return {
-        "text": text,
-        "sources": [{"name": EVIDENCE[k][0], "url": EVIDENCE[k][1]} for k in keys if EVIDENCE[k][1]],
+        "text": (
+            "Layanan AI sedang sibuk sementara. Kamu tetap bisa menanyakan rekomendasi menu (misal: 'menu makan siang'), "
+            "gerakan olahraga ('olahraga di rumah'), atau info makro seperti karbohidrat, protein, lemak, dan serat."
+            if not en else
+            "The AI provider is temporarily busy. You can still ask for meal ideas ('lunch menu'), workouts ('home workout'), or macro guidance (carbs, protein, fat, fiber)."
+        ),
+        "sources": [{"name": EVIDENCE["diet"][0], "url": EVIDENCE["diet"][1]}],
         "mode": "reference_fallback",
     }
 
 
 async def _call_chat_provider(prov: str, messages: list[dict]) -> Answer:
-    async with httpx.AsyncClient(timeout=httpx.Timeout(60, connect=5), trust_env=(prov != "ollama")) as client:
+    async with httpx.AsyncClient(timeout=httpx.Timeout(55, connect=6), trust_env=(prov != "ollama")) as client:
         if prov == "groq":
             res = await client.post(
                 "https://api.groq.com/openai/v1/chat/completions",
-                headers={"Authorization": "Bearer " + os.environ["GROQ_API_KEY"]},
+                headers={"Authorization": "Bearer " + os.environ["GROQ_API_KEY"].strip()},
                 json={
                     "model": os.getenv("GROQ_CHAT_MODEL") or vision.model_name("groq"),
                     "messages": messages,
-                    "temperature": 0.25,
+                    "temperature": 0.45,
                     "max_completion_tokens": 1200,
                     "response_format": {"type": "json_object"},
                 },
             )
             if res.status_code == 429:
-                raise HTTPException(429, "Kuota penyedia chat tercapai.")
+                raise HTTPException(429, "Kuota Groq tercapai.")
             res.raise_for_status()
-            return Answer.model_validate_json(res.json()["choices"][0]["message"]["content"])
+            return _parse_answer(res.json()["choices"][0]["message"]["content"])
 
         if prov == "gemini":
-            primary_model = os.getenv("GEMINI_CHAT_MODEL") or vision.model_name("gemini")
-            models_to_try = list(dict.fromkeys([primary_model, "gemini-2.5-flash", "gemini-2.0-flash"]))
+            primary = os.getenv("GEMINI_CHAT_MODEL") or os.getenv("GEMINI_MODEL") or "gemini-2.5-flash"
+            models_to_try = list(dict.fromkeys([primary, "gemini-2.5-flash", "gemini-3.1-flash-lite", "gemini-2.0-flash"]))
             sys_text = messages[0]["content"]
             contents = [
                 {"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]}
@@ -363,16 +365,27 @@ async def _call_chat_provider(prov: str, messages: list[dict]) -> Answer:
                     json={
                         "systemInstruction": {"parts": [{"text": sys_text}]},
                         "contents": contents,
-                        "generationConfig": {"temperature": 0.25, "responseMimeType": "application/json"},
+                        "generationConfig": {
+                            "temperature": 0.45,
+                            "maxOutputTokens": 1200,
+                            "responseMimeType": "application/json",
+                        },
                     },
                 )
                 if res.status_code == 404:
+                    logger.warning("Gemini chat model %s returned 404, trying fallback", model)
                     last_err = HTTPException(503, f"Model {model} tidak tersedia.")
                     continue
                 if res.status_code == 429:
-                    raise HTTPException(429, "Kuota Gemini tercapai.")
+                    logger.warning("Gemini chat model %s returned 429, trying fallback", model)
+                    last_err = HTTPException(429, "Kuota Gemini tercapai.")
+                    continue
+                if not res.is_success:
+                    logger.warning("Gemini chat HTTP %s on %s: %s", res.status_code, model, res.text[:200])
                 res.raise_for_status()
-                return Answer.model_validate_json(res.json()["candidates"][0]["content"]["parts"][0]["text"])
+                parts = res.json()["candidates"][0]["content"]["parts"]
+                text_out = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
+                return _parse_answer(text_out)
             raise last_err or HTTPException(503, "Model Gemini tidak tersedia.")
 
         res = await client.post(
@@ -385,7 +398,7 @@ async def _call_chat_provider(prov: str, messages: list[dict]) -> Answer:
             },
         )
         res.raise_for_status()
-        return Answer.model_validate_json(res.json()["message"]["content"])
+        return _parse_answer(res.json()["message"]["content"])
 
 
 @router.post("/chat")
@@ -393,44 +406,17 @@ async def chat(body: Question, user=Depends(auth.current)):
     message = " ".join(body.question.casefold().split())
     message = " ".join(re.sub(r"[.!…,?]+", " ", message).split())
 
-    replies = (
-        (
-            {"halo", "hai", "hei", "hi", "hello", "hey"},
-            "Halo! Kamu bisa tanya soal gizi, minta rekomendasi menu makan, atau tanya gerakan olahraga sesuai tujuanmu.",
-            "Hi! Ask me about nutrition, meal recommendations, or workout movements tailored to your goal.",
-        ),
-        (
-            {
-                "terima kasih", "terima kasih banyak", "makasih", "makasih ya",
-                "baik terima kasih", "oke terima kasih", "oke makasih",
-                "thanks", "thank you", "thanks a lot",
-            },
-            "Sama-sama! Senang bisa membantu.",
-            "You're welcome! Happy to help.",
-        ),
-        (
-            {
-                "baik", "baiklah", "baik kak", "oke", "oke kak", "ok", "sip",
-                "siap", "paham", "sudah paham", "mengerti", "okay", "got it",
-                "understood",
-            },
-            "Sip! Kalau mau cari ide menu atau gerakan olahraga lainnya, langsung tanyakan saja.",
-            "Sounds good! Let me know if you want more meal ideas or workout tips.",
-        ),
-        (
-            {"sampai jumpa", "dadah", "bye", "goodbye", "see you"},
-            "Sampai jumpa!",
-            "See you!",
-        ),
+    quick = (
+        ({"halo", "hai", "hei", "hi", "hello", "hey"},
+         "Halo! Ada yang ingin kamu tanyakan soal gizi, menu makan, atau olahraga hari ini?",
+         "Hi! What would you like to ask about nutrition, meals, or workouts today?"),
+        ({"terima kasih", "terima kasih banyak", "makasih", "makasih ya", "thanks", "thank you"},
+         "Sama-sama! Senang bisa membantu.", "You're welcome! Happy to help."),
+        ({"sampai jumpa", "dadah", "bye", "goodbye"}, "Sampai jumpa!", "See you!"),
     )
-
-    for phrases, indonesian, english in replies:
+    for phrases, id_txt, en_txt in quick:
         if message in phrases:
-            return {
-                "text": english if body.language == "en" else indonesian,
-                "sources": [],
-                "mode": "conversation",
-            }
+            return {"text": en_txt if body.language == "en" else id_txt, "sources": [], "mode": "conversation"}
 
     q_lower = body.question.casefold()
     wants_menu = any(k in q_lower for k in MENU_KEYWORDS)
@@ -442,20 +428,24 @@ async def chat(body: Question, user=Depends(auth.current)):
 
     providers = vision.configured_providers()
     if not providers:
-        return _reference_reply(user, body.question, body.language, ctx, wants_menu, wants_workout)
+        return _offline_fallback(user, body.question, body.language, ctx, wants_menu, wants_workout)
 
-    prompt = """Answer the latest question directly, warmly, and practically in the requested language.
-You are the MacroMate Nutrition & Workout Coach.
-Use ONLY the server-provided Evidence, user_journal_summary (if present), recommended_menus (if present), and recommended_workouts (if present) for factual claims, calories, macros, meal ideas, and workout movements.
-- When the user asks for meal/menu recommendations and recommended_menus is provided: present 2-3 specific dishes from recommended_menus with their exact calories, protein/carbs/fat, and key ingredients, tailored to their remaining calories if user_journal_summary is present, and cite "menu" (and "diet" if relevant).
-- When the user asks for exercise/workout recommendations and recommended_workouts is provided: present concrete exercises from recommended_workouts with sets/reps, brief step-by-step form cues, and safety tips, and cite "activity".
-- Do not diagnose illness, prescribe medication, or recommend extreme diets.
-Return JSON {text: string, sources: array of supporting evidence keys, supported: boolean}.
-Set supported=true whenever the question is answered by Evidence, recommended_menus, recommended_workouts, or user_journal_summary.
-No Markdown links in text; return valid keys from Evidence in sources.
+    prompt = """You are MacroMate, a warm, responsive, conversational Nutrition, Fitness & Wellness Coach.
+Respond directly and naturally in the requested language (Indonesian or English).
+
+Scope & behavior:
+- Answer ANY question related to nutrition, food, calories, macronutrients (carbs, protein, fat, fiber, sugar, sodium), hydration, meal planning, body composition, exercise/workouts, recovery, sleep, and general healthy lifestyle using sound, evidence-based nutrition and sports science.
+- Respond warmly and naturally to friendly greetings or casual check-ins (e.g., "apa kabar", "lagi capek", "bingung mulai dari mana"), then gently invite a nutrition/workout topic.
+- If the user asks something completely unrelated to health, nutrition, or fitness (e.g., coding, politics, celebrity gossip, math homework), politely decline in 1–2 friendly sentences and remind them you focus on nutrition, fitness, and wellness.
+- Do not diagnose medical conditions, prescribe medication, or recommend extreme/unsafe diets; advise consulting a doctor or registered dietitian for clinical/medical concerns.
+- When `user_journal_summary` is provided, personalize your advice to their actual remaining calories, macros, weight goal, and water intake today.
+- When `recommended_menus` is provided, feature 2–3 concrete dishes from it with their calories, macros, and ingredients.
+- When `recommended_workouts` is provided, feature concrete exercises from it with sets/reps and brief step-by-step form tips.
+
+Output format:
+Return ONLY valid JSON: {"text": "your helpful conversational reply without markdown links", "sources": ["optional list of relevant evidence keys from: protein, training, diet, energy, intake, photo, activity, menu"]}.
 """
-    notes = {key: row[2] for key, row in EVIDENCE.items()}
-    sys_parts = [prompt, "Evidence: " + json.dumps(notes), "Language: " + body.language]
+    sys_parts = [prompt, "Language: " + ("English" if body.language == "en" else "Indonesian")]
     if ctx:
         sys_parts.append("user_journal_summary: " + json.dumps(ctx))
     if menu_items:
@@ -484,14 +474,10 @@ No Markdown links in text; return valid keys from Evidence in sources.
                     "frequency": s["frequency"],
                     "duration_min": s["duration_min"],
                     "estimated_kcal": s["estimated_kcal"],
-                    "exercises": [
-                        {"name": ex["name"], "sets_reps": ex["sets_reps"], "tutorial": ex["tutorial"]}
-                        for ex in s["exercises"]
-                    ],
+                    "exercises": [{"name": ex["name"], "sets_reps": ex["sets_reps"], "tutorial": ex["tutorial"]} for ex in s["exercises"]],
                 }
                 for s in workout_plan["sessions"]
             ],
-            "safety_notes": workout_plan["safety_notes"][:2],
         }
         sys_parts.append("recommended_workouts: " + json.dumps(compact_wo))
 
@@ -506,25 +492,14 @@ No Markdown links in text; return valid keys from Evidence in sources.
         try:
             answer = await _call_chat_provider(prov, messages)
             break
-        except (HTTPException, httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
+        except Exception as exc:
+            logger.warning("Chat provider %s failed: %s", prov, exc)
             continue
 
     if answer is None:
-        return _reference_reply(user, body.question, body.language, ctx, wants_menu, wants_workout)
+        return _offline_fallback(user, body.question, body.language, ctx, wants_menu, wants_workout)
 
-    if not answer.supported or not answer.sources or any(k not in EVIDENCE for k in answer.sources):
-        if wants_menu or wants_workout:
-            return _reference_reply(user, body.question, body.language, ctx, wants_menu, wants_workout)
-        return {
-            "text": (
-                "Rujukan saya belum cukup untuk menjawab pertanyaan ini secara tepercaya. Untuk kebutuhan medis pribadi, konsultasikan dengan tenaga kesehatan."
-                if body.language == "id"
-                else "My sources are insufficient to answer this reliably. For personal medical needs, consult a healthcare professional."
-            ),
-            "sources": [],
-        }
-
-    out_sources = [{"name": EVIDENCE[k][0], "url": EVIDENCE[k][1]} for k in dict.fromkeys(answer.sources) if EVIDENCE[k][1]]
+    out_sources = [{"name": EVIDENCE[k][0], "url": EVIDENCE[k][1]} for k in dict.fromkeys(answer.sources) if k in EVIDENCE and EVIDENCE[k][1]]
     if wants_menu and menu_items:
         for r in menu_items[:2]:
             q_yt = quote_plus(("recipe " if body.language == "en" else "resep ") + r["title"])

@@ -334,3 +334,7 @@ input.date-control[readonly]{cursor:pointer;background:#fffdf7}
 .barcode-row{display:flex;gap:8px;align-items:stretch}
 .barcode-row input{flex:1}
 @media print{header,#intake-reminder,.actions,.export-row,.water-actions,button{display:none!important}body{background:#fff;color:#000}}
+
+.barcode-cam-wrap{position:relative;margin-top:10px;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#000;text-align:center;padding-bottom:10px}
+.barcode-cam-wrap video{width:100%;max-height:220px;object-fit:cover;display:block}
+.barcode-guide{position:absolute;left:12%;right:12%;top:42%;height:2px;background:#ff5252;box-shadow:0 0 8px #ff5252;pointer-events:none}

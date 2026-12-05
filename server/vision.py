@@ -94,7 +94,8 @@ async def groq_result_async(image, prompt=PROMPT, schema=VisionResult):
 
 async def gemini_result_async(image, prompt=PROMPT, schema=VisionResult):
     instruction = prompt + "\nKembalikan JSON sesuai schema: " + json.dumps(schema.model_json_schema())
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name('gemini')}:generateContent"
+    models = list(dict.fromkeys([model_name("gemini"), "gemini-2.5-flash", "gemini-3.1-flash-lite", "gemini-2.0-flash"]))
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{models[0]}:generateContent"
     payload = {
         "contents": [
             {
