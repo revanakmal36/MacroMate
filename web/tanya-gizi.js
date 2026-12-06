@@ -1,4 +1,4 @@
-import {api, session} from './core.js?v=menu-2';
+import {api, session} from './core.js?v=v2-7';
 import {lang} from './language.js?v=menu-2';
 
 const words = (id, en) => lang === 'en' ? en : id;
@@ -10,7 +10,7 @@ const el = (tag, text = '') => {
 
 const styles = el('link');
 styles.rel = 'stylesheet';
-styles.href = new URL('./nutrition-chat.css?v=v2-4', import.meta.url).href;
+styles.href = new URL('./nutrition-chat.css?v=v2-7', import.meta.url).href;
 document.head.append(styles);
 
 function bubble(role, author, text, sources = []) {
@@ -36,10 +36,10 @@ function bubble(role, author, text, sources = []) {
 }
 
 const launch = el('button');
-launch.className = 'round nutrition-launcher';
+launch.className = 'nutrition-fab';
 launch.type = 'button';
 launch.setAttribute('aria-haspopup', 'dialog');
-launch.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M20.5 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.2 0-2.5-.2-3.5-.7L4 20.5l1.2-4.3a8.5 8.5 0 1 1 15.3-4.7Z"/><path d="M8 10h8M8 13.5h5"/></svg>';
+launch.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20.5 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.2 0-2.5-.2-3.5-.7L4 20.5l1.2-4.3a8.5 8.5 0 1 1 15.3-4.7Z"/><path d="M8 10h8M8 13.5h5"/></svg>';
 const refresh = () => {
   launch.title = words('Tanya gizi', 'Nutrition chat');
   launch.setAttribute('aria-label', launch.title);
@@ -50,7 +50,7 @@ new MutationObserver(refresh).observe(document.documentElement, {attributes:true
 let activeDialog;
 export function setChatAvailable(available) {
   if (available && session()?.access_token) {
-    if (!launch.isConnected) document.querySelector('.header-tools')?.prepend(launch);
+    if (!launch.isConnected) document.body.append(launch);
     return;
   }
   launch.remove();
@@ -58,7 +58,7 @@ export function setChatAvailable(available) {
   activeDialog = undefined;
 }
 
-// Automatically show Tanya Gizi ONLY when authenticated (hidden on login/register page).
+// Automatically show floating bottom-right Tanya Gizi ONLY when authenticated (hidden on login page).
 const account = document.querySelector('#account');
 const syncAccount = () => setChatAvailable(Boolean(account?.querySelector('.profile-icon') && session()?.access_token));
 if (account) new MutationObserver(syncAccount).observe(account, {childList:true});
@@ -108,7 +108,7 @@ launch.onclick = () => {
   input.maxLength = 800;
   input.required = true;
   input.rows = 2;
-  input.placeholder = words('Contoh: Rekomendasi makan malam untuk sisa kaloriku hari ini?', 'Example: Dinner ideas for my remaining calories today?');
+  input.placeholder = words('Contoh: Rekomendasi menu makan siang atau gerakan olahraga di rumah?', 'Example: Lunch ideas or home workout exercises?');
   label.append(input);
 
   const send = el('button', words('Kirim', 'Send'));

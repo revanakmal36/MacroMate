@@ -47,7 +47,16 @@ def _get_pool():
                 min_size=int(os.getenv("PG_POOL_MIN", "1")),
                 max_size=int(os.getenv("PG_POOL_MAX", "10")),
                 timeout=15.0,
-                kwargs={"row_factory": dict_row},
+                max_lifetime=300.0,
+                max_idle=120.0,
+                check=ConnectionPool.check_connection,
+                kwargs={
+                    "row_factory": dict_row,
+                    "keepalives": 1,
+                    "keepalives_idle": 30,
+                    "keepalives_interval": 10,
+                    "keepalives_count": 5,
+                },
             )
             return _pool
         except ImportError:

@@ -1,6 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
 import ExitDialog from './ExitDialog';
-import {AppState, BackHandler, Linking, Platform, StatusBar, StyleSheet, Text, TouchableOpacity, View} from 'react-native';
+import {AppState, BackHandler, Linking, Platform, Share, StatusBar, StyleSheet, Text, TouchableOpacity, View} from 'react-native';
 import {SafeAreaProvider, SafeAreaView} from 'react-native-safe-area-context';
 import {WebView} from 'react-native-webview';
 import * as Picker from 'expo-image-picker';
@@ -63,7 +63,6 @@ function Journal() {
     return () => { sub.remove(); clearTimeout(backTimer.current); backPending.current = 0; };
   }, [language, error]);
 
-  // Refresh journal cleanly when user returns to the app from background.
   useEffect(() => {
     let prev = AppState.currentState;
     const sub = AppState.addEventListener('change', next => {
@@ -95,6 +94,15 @@ function Journal() {
     }
     if (msg.action === 'language' && ['id', 'en'].includes(msg.language)) { setLanguage(msg.language); return; }
     if (msg.action === 'theme' && ['light', 'dark'].includes(msg.theme)) { setTheme(msg.theme); return; }
+    if (msg.action === 'share-file' && typeof msg.text === 'string') {
+      try {
+        await Share.share({
+          title: String(msg.title || 'MacroMate Report').slice(0, 120),
+          message: msg.text,
+        });
+      } catch {}
+      return;
+    }
     if (msg.action === 'calorie-milestone') {
       try {
         const notifications = require('expo-notifications');
@@ -201,6 +209,9 @@ function Journal() {
           onNavigationStateChange: s => { canBack.current = s.canGoBack; },
           onShouldStartLoadWithRequest: navigate,
           originWhitelist: ['http://*', 'https://*'],
+          domStorageEnabled: true,
+          sharedCookiesEnabled: true,
+          thirdPartyCookiesEnabled: true,
           setSupportMultipleWindows: false,
           javaScriptCanOpenWindowsAutomatically: false,
           allowFileAccess: false,

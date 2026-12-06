@@ -5,16 +5,32 @@ module.exports = {
       projectId: 'd2f6c6a7-90a3-41f6-a627-a707dc894b6c',
     },
   },
-  name:'VibeFuel', slug:'rasa-jurnal', version:'1.0.0', orientation:'portrait',
-  android:{package:'id.jurnalrasa.mobile',blockedPermissions:['android.permission.RECORD_AUDIO']},
-  ios:{bundleIdentifier:'id.jurnalrasa.mobile',supportsTablet:true,infoPlist:{
-    NSLocalNetworkUsageDescription:'Mengakses server jurnal di jaringan lokal Anda.',
-    ...(local ? {NSAppTransportSecurity:{NSAllowsLocalNetworking:true,NSAllowsArbitraryLoadsInWebContent:true}} : {})
-  }},
-  plugins:[
-    ['expo-image-picker',{photosPermission:'Pilih foto makanan untuk jurnal Anda.',cameraPermission:'Ambil foto makanan untuk jurnal Anda.',microphonePermission:false}],
-    ['expo-build-properties',{android:{usesCleartextTraffic:local}}]
-  ]
+  name: 'VibeFuel',
+  slug: 'rasa-jurnal',
+  version: '1.1.0',
+  orientation: 'portrait',
+  android: {
+    package: 'id.jurnalrasa.mobile',
+    permissions: ['android.permission.CAMERA', 'android.permission.RECORD_AUDIO'],
+  },
+  ios: {
+    bundleIdentifier: 'id.jurnalrasa.mobile',
+    supportsTablet: true,
+    infoPlist: {
+      NSLocalNetworkUsageDescription: 'Mengakses server jurnal di jaringan lokal Anda.',
+      NSMicrophoneUsageDescription: 'Gunakan mikrofon untuk mencari bahan atau menu dengan suara.',
+      NSSpeechRecognitionUsageDescription: 'Ubah ucapan Anda menjadi pencarian makanan dan menu.',
+      ...(local ? {NSAppTransportSecurity: {NSAllowsLocalNetworking: true, NSAllowsArbitraryLoadsInWebContent: true}} : {}),
+    },
+  },
+  plugins: [
+    ['expo-image-picker', {
+      photosPermission: 'Pilih foto makanan untuk jurnal Anda.',
+      cameraPermission: 'Ambil foto makanan untuk jurnal Anda.',
+      microphonePermission: false,
+    }],
+    ['expo-build-properties', {android: {usesCleartextTraffic: local}}],
+  ],
 };
 
 // Ikon launcher VibeFuel
@@ -24,15 +40,17 @@ function withVibeFuelIcon(config) {
   const icon = './assets/vibefuel/icon.png';
   const android = config.android || {};
   return {
-    ...config, icon,
+    ...config,
+    icon,
     android: {
-      ...android, icon,
+      ...android,
+      icon,
       adaptiveIcon: {
         ...android.adaptiveIcon,
         foregroundImage: './assets/vibefuel/foreground.png',
-        backgroundColor: '#233C30'
-      }
-    }
+        backgroundColor: '#233C30',
+      },
+    },
   };
 }
 module.exports = typeof previousConfig === 'function'

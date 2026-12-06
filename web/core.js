@@ -18,8 +18,20 @@ export const options=(map,value)=>Object.entries(map).map(([k,v])=>`<option valu
 export const field=(label,name,type='text',extra='')=>`<label class="field">${label}<input name="${name}" type="${type}" ${extra} required></label>`;
 export const select=(label,name,map,current)=>`<label class="field">${label}<select name="${name}">${options(map,current)}</select></label>`;
 export const formData=form=>Object.fromEntries(new FormData(form));
-export const session=()=>JSON.parse(sessionStorage.getItem('rasa-session')||'null');
-export function setSession(v){if(v)sessionStorage.setItem('rasa-session',JSON.stringify(v));else sessionStorage.removeItem('rasa-session')}
+export const session=()=>{
+ try{
+  const raw=localStorage.getItem('macromate-session')||sessionStorage.getItem('rasa-session');
+  if(!raw)return null;
+  if(!localStorage.getItem('macromate-session'))localStorage.setItem('macromate-session',raw);
+  return JSON.parse(raw);
+ }catch{return null}
+};
+export function setSession(v){
+ try{
+  if(v){localStorage.setItem('macromate-session',JSON.stringify(v));sessionStorage.removeItem('rasa-session');}
+  else{localStorage.removeItem('macromate-session');sessionStorage.removeItem('rasa-session');}
+ }catch{}
+}
 let renewing;
 export async function api(path,method='GET',body,second=false,asBlob=false){
  const token=session();const headers={};

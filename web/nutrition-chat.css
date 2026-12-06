@@ -18,11 +18,20 @@ dialog.nutrition-chat {
 .nutrition-chat textarea:focus-visible {outline:3px solid #648029;outline-offset:2px}
 .nutrition-chat form .btn {margin-top:.4rem}
 .nutrition-chat .fine,.nutrition-chat [role=status] {font-size:.84rem;color:var(--muted)}
-.header-tools .nutrition-launcher{flex:none;width:42px;height:42px;background:var(--ink);color:var(--paper);border:0}
-.header-tools .nutrition-launcher:hover{opacity:.9}
+
+/* Floating bottom-right pop-up launcher (not in crowded topbar, floats cleanly above mobile bottom nav) */
+.nutrition-fab{
+  position:fixed;right:18px;bottom:calc(18px + env(safe-area-inset-bottom));z-index:12;
+  width:54px;height:54px;border-radius:50%;border:0;display:grid;place-items:center;
+  background:#233c30;color:#fff;box-shadow:0 8px 24px #00000040;cursor:pointer;
+  transition:transform .15s ease,box-shadow .15s ease;
+}
+.nutrition-fab:hover{transform:translateY(-2px);box-shadow:0 12px 28px #00000050}
+@media(max-width:760px){
+  .nutrition-fab{right:16px;bottom:calc(74px + env(safe-area-inset-bottom));width:52px;height:52px}
+}
 
 :root[data-theme="dark"] .chat-line.from-user{background:#294635;color:#f2f6f3}
 :root[data-theme="dark"] .chat-line.from-bot{background:#141e19;color:#f2f6f3;border-color:#384e44}
-:root[data-theme="dark"] .header-tools .nutrition-launcher{background:#9be04e;color:#0d1612}
+:root[data-theme="dark"] .nutrition-fab{background:#9be04e;color:#0d1612;box-shadow:0 8px 24px #00000075}
 :root[data-theme="dark"] .nutrition-chat textarea:focus-visible{outline-color:#b4e872}
-@media(max-width:360px){.head-inner .header-tools{gap:4px}.head-inner .brand{font-size:1.65rem}}

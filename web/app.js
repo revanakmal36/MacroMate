@@ -1,7 +1,7 @@
-import './tanya-gizi.js?v=v2-6';
+import './tanya-gizi.js?v=v2-7';
 import {tr,lang,locale,setLanguage} from './language.js?v=menu-2';
-import {$,esc,fmt,nutrientText,today,meals,sources,field,select,session,setSession,api,modal,close,notice,submit,dateText} from './core.js?v=menu-2';
-import {openLog,reviewDraft,setScanProvider} from './log.js?v=menu-2';
+import {$,esc,fmt,nutrientText,today,meals,sources,field,select,session,setSession,api,modal,close,notice,submit,dateText} from './core.js?v=v2-7';
+import {openLog,reviewDraft,setScanProvider} from './log.js?v=v2-7';
 import {plannerScreen} from './planner.js?v=menu-2';
 import {refreshReminder,reminderSettings} from './reminder.js?v=menu-2';
 let day=today(),profile,serial=0,lastDashboard='',workoutState={goal:'',q:'',data:null};
@@ -15,6 +15,7 @@ const routes={
 };
 const root=$('#app');
 $('#close').onclick=close;
+window.vibeFuelCloseDialog=()=>{const open=[...document.querySelectorAll('dialog[open]')];if(!open.length)return false;open[open.length-1].close();return true;};
 
 // Dark mode toggle & persistence
 const themeBtn=$('#theme-toggle');
@@ -268,10 +269,40 @@ function dash(data, water, weekly, weight){
  if($('#export-csv'))$('#export-csv').onclick=async()=>{
   try{
    const blob=await api('/reports/export?days=7','GET',undefined,false,true);
-   const u=URL.createObjectURL(blob);const a=document.createElement('a');a.href=u;a.download='macromate-laporan-7hari.csv';document.body.append(a);a.click();a.remove();URL.revokeObjectURL(u);
+   if(window.ReactNativeWebView){
+    const text=await blob.text();
+    window.ReactNativeWebView.postMessage(JSON.stringify({action:'share-file',filename:'macromate-laporan-7hari.csv',title:words('Laporan Gizi 7 Hari (CSV)','7-Day Nutrition Report (CSV)'),text}));
+    notice(words('Membuka menu simpan/bagikan CSV…','Opening CSV share/save sheet…'));
+    return;
+   }
+   const u=URL.createObjectURL(blob);const a=document.createElement('a');a.href=u;a.download='macromate-laporan-7hari.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1500);
+   notice(words('File CSV berhasil diunduh.','CSV report downloaded.'));
   }catch(e){notice(e.message)}
  };
- if($('#print-pdf'))$('#print-pdf').onclick=()=>window.print();
+ if($('#print-pdf'))$('#print-pdf').onclick=()=>{
+  const name=profile?.user?.display_name||profile?.user?.email||'MacroMate';
+  const avg=weekly?.averages||{calories:0,protein_g:0,carbs_g:0,fat_g:0,fiber_g:0};
+  const rows=(weekly?.days||[]).map(r=>`${r.logged_date}: ${Math.round(r.calories)} kkal | P ${Number(r.protein_g).toFixed(1)}g | C ${Number(r.carbs_g).toFixed(1)}g | F ${Number(r.fat_g).toFixed(1)}g | Serat ${Number(r.fiber_g).toFixed(1)}g`);
+  if(window.ReactNativeWebView){
+   const reportText=[
+    `MacroMate — ${words('Laporan Gizi 7 Hari','7-Day Nutrition Report')}`,
+    `${words('Pengguna','User')}: ${name}`,
+    `${words('Periode','Period')}: ${weekly?.start_date||day} s.d. ${weekly?.end_date||day}`,
+    `${words('Rata-rata Kalori','Avg Calories')}: ${fmt(avg.calories)} kkal`,
+    `${words('Rata-rata Protein','Avg Protein')}: ${fmt(avg.protein_g,1)} g | ${words('Karbo','Carbs')}: ${fmt(avg.carbs_g,1)} g | ${words('Lemak','Fat')}: ${fmt(avg.fat_g,1)} g | ${words('Serat','Fiber')}: ${fmt(avg.fiber_g,1)} g`,
+    `${words('Konsistensi','Streak')}: ${weekly?.streak_days||0} ${words('hari','days')}`,
+    '',
+    ...(rows.length?rows:[words('Belum ada catatan dalam 7 hari terakhir.','No confirmed meals in the last 7 days.')]),
+   ].join('\n');
+   window.ReactNativeWebView.postMessage(JSON.stringify({action:'share-file',title:words('Laporan Gizi 7 Hari MacroMate','MacroMate 7-Day Nutrition Report'),text:reportText}));
+   notice(words('Membuka menu simpan/bagikan laporan…','Opening report share/save sheet…'));
+   return;
+  }
+  const win=window.open('','_blank','width=820,height=900');
+  if(!win){window.print();return}
+  win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>MacroMate — ${words('Laporan Gizi 7 Hari','7-Day Nutrition Report')}</title><style>body{font:14px/1.5 Arial,sans-serif;color:#1a2e23;padding:28px}h1{font-family:Georgia,serif;margin:0 0 6px}table{width:100%;border-collapse:collapse;margin-top:16px}th,td{border:1px solid #cdd6cc;padding:8px;text-align:left}th{background:#edf3e8}</style></head><body><h1>MacroMate — ${words('Laporan Gizi 7 Hari','7-Day Nutrition Report')}</h1><p><strong>${esc(name)}</strong> · ${esc(weekly?.start_date||day)} – ${esc(weekly?.end_date||day)} · ${words('Konsistensi','Streak')}: ${weekly?.streak_days||0} ${words('hari','days')}</p><p>${words('Rata-rata','Averages')}: <strong>${fmt(avg.calories)} kkal</strong> · Protein ${fmt(avg.protein_g,1)} g · ${words('Karbo','Carbs')} ${fmt(avg.carbs_g,1)} g · ${words('Lemak','Fat')} ${fmt(avg.fat_g,1)} g · ${words('Serat','Fiber')} ${fmt(avg.fiber_g,1)} g</p><table><thead><tr><th>${words('Tanggal','Date')}</th><th>${words('Kalori','Calories')}</th><th>Protein</th><th>${words('Karbo','Carbs')}</th><th>${words('Lemak','Fat')}</th><th>${words('Serat','Fiber')}</th></tr></thead><tbody>${(weekly?.days||[]).map(r=>`<tr><td>${esc(r.logged_date)}</td><td>${fmt(r.calories)}</td><td>${fmt(r.protein_g,1)} g</td><td>${fmt(r.carbs_g,1)} g</td><td>${fmt(r.fat_g,1)} g</td><td>${fmt(r.fiber_g,1)} g</td></tr>`).join('')||`<tr><td colspan="6">${words('Belum ada data 7 hari terakhir.','No data in last 7 days.')}</td></tr>`}</tbody></table></body></html>`);
+  win.document.close();win.focus();setTimeout(()=>win.print(),250);
+ };
  root.querySelectorAll('[data-draft]').forEach(b=>b.onclick=()=>reviewDraft(data.drafts[+b.dataset.draft],render));
  root.querySelectorAll('[data-meal]').forEach(b=>b.onclick=()=>{const k=b.dataset.meal;const list=entries(k);
  if(!list.length)return openLog(day,k,render);

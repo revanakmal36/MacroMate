@@ -1,6 +1,6 @@
 import {tr,lang,locale} from './language.js?v=menu-2';
-import {$,esc,fmt,nutrientText,select,field,meals,sources,api,modal,close,notice,submit} from './core.js?v=menu-2';
-import {words,bindVoice,choiceNumber} from './voice.js?v=menu-2';
+import {$,esc,fmt,nutrientText,select,field,meals,sources,api,modal,close,notice,submit} from './core.js?v=v2-7';
+import {words,bindVoice,choiceNumber} from './voice.js?v=v2-7';
 import {photoPanel,updateSummary,loadSnapshot,bindTotalWeight} from './photo-summary.js?v=menu-2';
 const units={get butir(){return tr("Butir telur")},get g(){return tr("Gram")},get centong(){return tr("Centong")},get potong(){return tr("Potong")},get sdm(){return tr("Sendok makan")},get mangkuk(){return tr("Mangkuk")}};
 const approximate={butir:50,g:1,centong:100,potong:50,sdm:10,mangkuk:150};
