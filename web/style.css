@@ -338,3 +338,17 @@ input.date-control[readonly]{cursor:pointer;background:#fffdf7}
 .barcode-cam-wrap{position:relative;margin-top:10px;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#000;text-align:center;padding-bottom:10px}
 .barcode-cam-wrap video{width:100%;max-height:220px;object-fit:cover;display:block}
 .barcode-guide{position:absolute;left:12%;right:12%;top:42%;height:2px;background:#ff5252;box-shadow:0 0 8px #ff5252;pointer-events:none}
+
+/* Clickable 7-day history bars + daily detail pop-up */
+.week .week-bar{
+  background:transparent;border:0;padding:4px 2px;border-radius:10px;
+  display:flex;flex-direction:column;align-items:center;justify-content:flex-end;
+  color:inherit;cursor:pointer;transition:background .15s ease,transform .15s ease;
+}
+.week .week-bar:hover,.week .week-bar:focus-visible{background:var(--line);transform:translateY(-2px)}
+.week .week-bar b{font-size:.76rem}
+.week .week-bar i{width:100%}
+.week .week-bar:last-child i{background:#284431}
+:root[data-theme="dark"] .week .week-bar:last-child i{background:#b4e872}
+.history-meal{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.history-meal h4{margin:0 0 6px;font-size:.95rem}

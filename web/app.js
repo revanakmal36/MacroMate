@@ -188,7 +188,40 @@ function weekChart(rows){
  const map=Object.fromEntries(rows.map(r=>[r.logged_date,r.calories]));const bars=[];
  for(let i=6;i>=0;i--){const dt=new Date(day+'T12:00:00Z');dt.setUTCDate(dt.getUTCDate()-i);const d=dt.toISOString().slice(0,10);bars.push([d,map[d]||0,dt.toLocaleDateString(locale,{weekday:'short',timeZone:'UTC'})])}
  const max=Math.max(1,...bars.map(b=>b[1]));
- return bars.map(([d,n,label])=>`<div title="${d} · ${fmt(n)} ${tr("kkal")}"><b>${fmt(n)}</b><i style="height:${Math.max(2,72*n/max)}px"></i>${label}</div>`).join('');
+ return bars.map(([d,n,label])=>`<button type="button" class="week-bar" data-week-day="${d}" title="${d} · ${fmt(n)} ${tr("kkal")} (${words('Klik untuk rincian','Click for details')})" aria-label="${esc(dateText(d))}, ${fmt(n)} ${tr("kkal")}"><b>${fmt(n)}</b><i style="height:${Math.max(2,72*n/max)}px"></i><span>${label}</span></button>`).join('');
+}
+
+async function openDayDetail(targetDay){
+ modal(dateText(targetDay),`<p class="sub">${words('Memuat rincian asupan…','Loading intake details…')}</p>`);
+ try{
+  const [d,w]=await Promise.all([
+   api('/dashboard/daily?date='+encodeURIComponent(targetDay)),
+   api('/water?date='+encodeURIComponent(targetDay)).catch(()=>null),
+  ]);
+  const c=d.consumed||{calories:0,carbs_g:0,protein_g:0,fat_g:0};
+  const fiberTotal=d.meals.reduce((acc,m)=>acc+m.items.reduce((s,i)=>s+(i.fiber_g||0),0),0);
+  const goal=d.target?.energy?.target_calories;
+  const grouped=Object.entries(meals).map(([k,label])=>{
+   const list=d.meals.filter(m=>m.meal_type===k);
+   if(!list.length)return '';
+   return `<div class="history-meal"><h4>${label}</h4><ul class="list">${list.map(m=>`<li><div class="rowline"><b>${fmt(m.total_calories)} ${tr("kkal")}</b></div>${m.items.map(i=>`<small>${esc(i.item_name)} · ${fmt(i.weight_g,1)} g · ${fmt(i.calories,1)} ${tr("kkal")} · ${esc(sources[i.data_source_label]||i.data_source_label)}</small><small class="nutrients">${esc(nutrientText(i))}</small>`).join('<br>')}</li>`).join('')}</ul></div>`;
+  }).filter(Boolean).join('');
+  modal(dateText(targetDay),`
+   <div class="weekly-stats" style="margin-top:0">
+    <div><small>${words('Total kalori','Total calories')}</small><strong>${fmt(c.calories)} ${goal?`/ ${fmt(goal)} `:''}${tr("kkal")}</strong></div>
+    <div><small>Protein</small><strong>${fmt(c.protein_g,1)} g</strong></div>
+    <div><small>${tr("Karbohidrat")}</small><strong>${fmt(c.carbs_g,1)} g</strong></div>
+    <div><small>${tr("Lemak")}</small><strong>${fmt(c.fat_g,1)} g</strong></div>
+    <div><small>${tr("Serat")}</small><strong>${fmt(fiberTotal,1)} g</strong></div>
+    ${w?`<div><small>💧 ${words('Air minum','Water')}</small><strong>${fmt(w.consumed_ml)} ml</strong></div>`:''}
+   </div>
+   ${grouped||`<p class="sub">${words('Belum ada catatan makanan pada tanggal ini.','No meals logged on this date.')}</p>`}
+   <div class="actions" style="margin-top:14px"><button class="btn" type="button" id="jump-day">${words('Buka tanggal ini di jurnal','Open this date in journal')}</button></div>
+  `);
+  $('#jump-day').onclick=()=>{day=targetDay;close();render()};
+ }catch(e){
+  modal(dateText(targetDay),`<p class="error">${esc(e.message)}</p>`);
+ }
 }
 
 function macroBars(t,used){
@@ -246,13 +279,14 @@ function dash(data, water, weekly, weight){
  <section class="card"><div class="rowline"><div><p class="eyebrow">${words('Target & perkembangan berat badan','Weight target & progress')}</p><h2 style="margin-bottom:4px">${curW!=null?`${fmt(curW,1)} <small>kg</small>`:'—'}</h2></div><button class="ghost" type="button" id="update-weight">＋ ${words('Catat berat','Log weight')}</button></div>
  <p class="fine">${tgtW!=null?`${words('Target','Target')}: <strong>${fmt(tgtW,1)} kg</strong> · ${diffW===0?words('Target tercapai!','Goal reached!'):`${fmt(Math.abs(diffW),1)} kg ${diffW>0?words('lagi untuk turun','to lose'):words('lagi untuk naik','to gain')}`}`:words('Belum ada target berat badan. Klik Catat berat untuk mengatur target.','No target weight set yet. Click Log weight to set one.')}</p>
  ${weightChartSvg(weight)}</section>
- <section class="card"><p class="eyebrow">${tr("Energi")} · ${tr("kkal")}</p><h2>${tr("Tujuh hari")}</h2><div class="week">${weekChart(data.week)}</div>
+ <section class="card"><p class="eyebrow">${tr("Energi")} · ${tr("kkal")}</p><h2>${tr("Tujuh hari")}</h2><div class="week">${weekChart(data.week)}</div><p class="fine" style="margin:6px 0 8px">${words("Ketuk salah satu batang hari untuk melihat rincian asupan.","Tap any day bar to view detailed intake.")}</p>
  ${weekly?`<div class="weekly-stats"><div><small>${words('Rata-rata kalori','Avg calories')}</small><strong>${fmt(weekly.averages.calories)} ${tr("kkal")}</strong></div><div><small>${words('Rata-rata protein','Avg protein')}</small><strong>${fmt(weekly.averages.protein_g,1)} g</strong></div><div><small>${words('Rata-rata serat','Avg fiber')}</small><strong>${fmt(weekly.averages.fiber_g,1)} g</strong></div><div><small>${words('Konsistensi','Streak')}</small><strong>${weekly.streak_days} ${words('hari','days')}</strong></div></div>`:''}
  <div class="export-row"><button class="ghost" type="button" id="export-csv">⬇ ${words('Ekspor CSV (7 hari)','Export CSV (7d)')}</button><button class="ghost" type="button" id="print-pdf">🖨 ${words('Cetak / PDF','Print / PDF')}</button></div></section>
  ${t?`<section class="card"><p class="eyebrow">${tr("Target harian")}</p><p class="metric">${fmt(goal)} <small>${tr("kkal")}</small></p><p class="fine">BMR ${fmt(t.energy.bmr_kcal)} · TDEE ${fmt(t.energy.tdee_kcal)} ${tr("kkal")}</p><div class="rowline"><a href="#olahraga">${words('Saran olahraga','Workouts')} ↗</a><a href="#sains">${tr("Dasar ilmiah")} ↗</a></div></section>`:''}</aside></div>`;
  attachCalendar($('#pickday'),(tr("Tanggal jurnal")),day);
  $('#pickday').onchange=e=>{if(e.target.value && e.target.value<=today()){day=e.target.value;render()}};
  $('#add').onclick=()=>openLog(day,'lunch',render);
+ root.querySelectorAll('[data-week-day]').forEach(b=>b.onclick=()=>openDayDetail(b.dataset.weekDay));
  $('#update-weight').onclick=()=>{
   modal(words('Catat & target berat badan','Log & target weight'),`<form id="weight-form">${field(words('Berat badan saat ini (kg)','Current weight (kg)'),'weight_kg','number',`min="25" max="300" step="0.1" value="${curW??''}"`)}<label class="field">${words('Target berat badan (kg, opsional)','Target weight (kg, optional)')}<input name="target_weight_kg" type="number" min="25" max="300" step="0.1" value="${tgtW??''}" placeholder="${words('Contoh: 65','Example: 65')}"></label><p class="error" role="alert"></p><button class="btn full" type="submit">${words('Simpan berat badan','Save weight')}</button></form>`);
   submit($('#weight-form'),async d=>{
