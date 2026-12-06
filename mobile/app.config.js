@@ -11,7 +11,12 @@ module.exports = {
   orientation: 'portrait',
   android: {
     package: 'id.jurnalrasa.mobile',
-    permissions: ['android.permission.CAMERA', 'android.permission.RECORD_AUDIO'],
+    versionCode: 2,
+    permissions: [
+      'android.permission.CAMERA',
+      'android.permission.RECORD_AUDIO',
+      'android.permission.MODIFY_AUDIO_SETTINGS',
+    ],
   },
   ios: {
     bundleIdentifier: 'id.jurnalrasa.mobile',
@@ -27,7 +32,6 @@ module.exports = {
     ['expo-image-picker', {
       photosPermission: 'Pilih foto makanan untuk jurnal Anda.',
       cameraPermission: 'Ambil foto makanan untuk jurnal Anda.',
-      microphonePermission: false,
     }],
     ['expo-build-properties', {android: {usesCleartextTraffic: local}}],
   ],

@@ -1,7 +1,26 @@
 import {useEffect, useRef} from 'react';
+import {PermissionsAndroid, Platform} from 'react-native';
 import {requireOptionalNativeModule} from 'expo';
 
 const speech = requireOptionalNativeModule('ExpoSpeechRecognition');
+
+async function ensureAndroidMicPermission() {
+  if (Platform.OS !== 'android') return true;
+  try {
+    const res = await PermissionsAndroid.request(
+      PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
+      {
+        title: 'Izin Mikrofon VibeFuel',
+        message: 'VibeFuel memerlukan izin mikrofon agar kamu bisa mencari makanan dan menu dengan suara.',
+        buttonPositive: 'Izinkan',
+        buttonNegative: 'Tolak',
+      }
+    );
+    return res === PermissionsAndroid.RESULTS.GRANTED;
+  } catch {
+    return false;
+  }
+}
 
 export function useVoice(web) {
   const active = useRef(null);
@@ -42,7 +61,14 @@ export function useVoice(web) {
       }
       return;
     }
+    // Always request Android RECORD_AUDIO runtime permission first so VibeFuel appears in Phone Mic Permissions.
+    const micGranted = await ensureAndroidMicPermission();
+    if (!micGranted) {
+      send(msg.request, {error: 'not-allowed'});
+      return;
+    }
     if (!speech || !['id-ID', 'en-US'].includes(msg.language)) {
+      // Trigger WebView SpeechRecognition fallback now that Android RECORD_AUDIO permission is granted.
       send(msg.request, {error: 'unavailable'});
       return;
     }
