@@ -11,9 +11,10 @@ import httpx
 from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import Response
-from . import auth, catalog, vision, reference, local_names, recipes, workouts
+from . import auth, barcodes, catalog, vision, reference, local_names, recipes, workouts
 from .db import HOSTED, close_pool, db, init, uid, ROOT
 from .models import (
+    BarcodeFoodCreate,
     Biometrics,
     DuplicateMeal,
     Food,
@@ -329,68 +330,89 @@ async def lookup_barcode(code: str, user=user_dep):
         raise HTTPException(422, "Kode barcode harus terdiri dari 8–14 digit angka.")
     with db() as c:
         cached = c.one(
-            "SELECT * FROM foods WHERE source='openfoodfacts' AND source_ref=? AND (created_by_user_id IS NULL OR created_by_user_id=?)",
-            (clean, user),
+            "SELECT * FROM foods WHERE source_ref=? AND source IN ('openfoodfacts','barcode_catalog') AND created_by_user_id IS NULL",
+            (clean,),
         )
         if cached:
             return cached
-    url = f"https://world.openfoodfacts.org/api/v2/product/{clean}.json"
-    try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(12, connect=5)) as client:
-            res = await client.get(
-                url,
-                params={"fields": "product_name,product_name_id,brands,nutriments"},
-                headers={"User-Agent": "MacroMate/2.0 (nutrition-journal)"},
-            )
-        if res.status_code == 404:
-            raise HTTPException(404, "Produk dengan barcode tersebut tidak ditemukan di Open Food Facts.")
-        res.raise_for_status()
-        payload = res.json()
-    except HTTPException:
-        raise
-    except (httpx.HTTPError, ValueError):
-        raise HTTPException(503, "Layanan pencarian barcode sedang tidak terjangkau. Coba catat manual.")
-    if payload.get("status") != 1 or not payload.get("product"):
-        raise HTTPException(404, "Produk dengan barcode tersebut tidak ditemukan.")
-    prod = payload["product"]
-    nut = prod.get("nutriments") or {}
-    kcal = nut.get("energy-kcal_100g")
-    if kcal is None and nut.get("energy-kj_100g") is not None:
-        kcal = round(float(nut["energy-kj_100g"]) / 4.184, 1)
-    if kcal is None:
-        raise HTTPException(422, "Data kalori produk kemasan ini belum lengkap di Open Food Facts.")
-    name_raw = (prod.get("product_name_id") or prod.get("product_name") or f"Produk {clean}").strip()
-    brand = (prod.get("brands") or "").split(",")[0].strip()
-    full_name = f"{name_raw} ({brand})" if brand and brand.lower() not in name_raw.lower() else name_raw
-    full_name = full_name[:100]
-
-    def _clamp(val, hi):
-        if val is None:
-            return 0.0
-        return round(max(0.0, min(hi, float(val))), 2)
-
-    fiber_raw = nut.get("fiber_100g")
-    fiber_val = None if fiber_raw is None else _clamp(fiber_raw, 100.0)
+    parsed = await barcodes.fetch_barcode_external(clean)
+    if not parsed:
+        raise HTTPException(404, "Produk barcode belum ada di database. Kamu bisa menambahkannya ke katalog bersama.")
     fid = f"OFF-{clean}"
     row = dict(
         id=fid,
-        name=full_name,
+        name=parsed["name"],
         source="openfoodfacts",
         source_ref=clean,
         created_by_user_id=None,
-        calories=_clamp(kcal, 1000.0),
-        carbs_g=_clamp(nut.get("carbohydrates_100g"), 100.0),
-        protein_g=_clamp(nut.get("proteins_100g"), 100.0),
-        fat_g=_clamp(nut.get("fat_100g"), 100.0),
-        fiber_g=fiber_val,
+        calories=parsed["calories"],
+        carbs_g=parsed["carbs_g"],
+        protein_g=parsed["protein_g"],
+        fat_g=parsed["fat_g"],
+        fiber_g=parsed["fiber_g"],
     )
     with db(True) as c:
+        existing = catalog.find_existing_food(c, row["name"])
+        if existing:
+            return existing
         c.run(
             """INSERT INTO foods(id,name,source,source_ref,created_by_user_id,calories,carbs_g,protein_g,fat_g,fiber_g)
                VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING""",
             tuple(row.values()),
         )
         return c.one("SELECT * FROM foods WHERE id=?", (fid,)) or row
+
+
+@api.post("/foods/barcode", status_code=201)
+def register_barcode_food(body: BarcodeFoodCreate, user=user_dep):
+    clean = re.sub(r"\D", "", body.code)
+    if not 8 <= len(clean) <= 14:
+        raise HTTPException(422, "Kode barcode harus terdiri dari 8–14 digit angka.")
+    try:
+        catalog.validate_nutrition_plausibility(
+            body.calories, body.carbs_g, body.protein_g, body.fat_g, body.fiber_g
+        )
+    except ValueError as err:
+        raise HTTPException(422, str(err))
+    fid = f"OFF-{clean}"
+    with db(True) as c:
+        existing_code = c.one("SELECT * FROM foods WHERE source_ref=? AND created_by_user_id IS NULL", (clean,))
+        if existing_code:
+            return existing_code
+        existing_name = catalog.find_existing_food(c, body.name)
+        if existing_name:
+            raise HTTPException(409, f"Makanan '{existing_name['name']}' sudah tersedia di katalog.")
+        row = dict(
+            id=fid,
+            name=body.name.strip(),
+            source="openfoodfacts",
+            source_ref=clean,
+            created_by_user_id=None,
+            calories=body.calories,
+            carbs_g=body.carbs_g,
+            protein_g=body.protein_g,
+            fat_g=body.fat_g,
+            fiber_g=body.fiber_g,
+        )
+        c.run(
+            """INSERT INTO foods(id,name,source,source_ref,created_by_user_id,calories,carbs_g,protein_g,fat_g,fiber_g)
+               VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING""",
+            tuple(row.values()),
+        )
+        return c.one("SELECT * FROM foods WHERE id=?", (fid,)) or row
+
+
+@api.post("/voice/transcribe")
+async def transcribe_voice(
+    file: UploadFile = File(...),
+    language: Literal["id", "en"] = Form("id"),
+    user=user_dep,
+):
+    raw = await file.read(2_000_001)
+    if not raw or len(raw) > 2_000_000:
+        raise HTTPException(422, "Rekaman suara kosong atau melebihi 2 MB.")
+    text = await vision.transcribe_audio_async(raw, file.content_type or "audio/webm", language)
+    return {"text": text}
 
 
 @api.get("/foods/reference")

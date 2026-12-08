@@ -1,3 +1,4 @@
+import asyncio
 """Responsive, natural nutrition, workout, and health assistant powered by Gemini/Groq/Ollama."""
 import json
 import logging
@@ -350,35 +351,40 @@ async def _call_chat_provider(prov: str, messages: list[dict]) -> Answer:
 
         if prov == "gemini":
             primary = os.getenv("GEMINI_CHAT_MODEL") or os.getenv("GEMINI_MODEL") or "gemini-2.5-flash"
-            models_to_try = list(dict.fromkeys([primary, "gemini-2.5-flash", "gemini-3.1-flash-lite", "gemini-2.0-flash"]))
+            models_to_try = vision.gemini_model_chain(primary)
             sys_text = messages[0]["content"]
             contents = [
                 {"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]}
                 for m in messages[1:]
             ]
             last_err = None
-            for model in models_to_try:
+            for idx, model in enumerate(models_to_try):
                 url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-                res = await client.post(
-                    url,
-                    headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"].strip()},
-                    json={
-                        "systemInstruction": {"parts": [{"text": sys_text}]},
-                        "contents": contents,
-                        "generationConfig": {
-                            "temperature": 0.45,
-                            "maxOutputTokens": 1200,
-                            "responseMimeType": "application/json",
+                try:
+                    res = await client.post(
+                        url,
+                        headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"].strip()},
+                        json={
+                            "systemInstruction": {"parts": [{"text": sys_text}]},
+                            "contents": contents,
+                            "generationConfig": {
+                                "temperature": 0.45,
+                                "maxOutputTokens": 1200,
+                                "responseMimeType": "application/json",
+                            },
                         },
-                    },
-                )
-                if res.status_code == 404:
-                    logger.warning("Gemini chat model %s returned 404, trying fallback", model)
-                    last_err = HTTPException(503, f"Model {model} tidak tersedia.")
+                    )
+                except (httpx.TimeoutException, httpx.ConnectError) as exc:
+                    logger.warning("Gemini chat %s timeout/connect error: %s", model, exc)
+                    last_err = HTTPException(503, "Koneksi ke Gemini timeout.")
+                    if idx < len(models_to_try) - 1:
+                        await asyncio.sleep(0.6)
                     continue
-                if res.status_code == 429:
-                    logger.warning("Gemini chat model %s returned 429, trying fallback", model)
-                    last_err = HTTPException(429, "Kuota Gemini tercapai.")
+                if res.status_code in (404, 429, 500, 502, 503, 504):
+                    logger.warning("Gemini chat model %s returned %s, trying fallback", model, res.status_code)
+                    last_err = HTTPException(429 if res.status_code == 429 else 503, f"Gemini HTTP {res.status_code}")
+                    if idx < len(models_to_try) - 1:
+                        await asyncio.sleep(0.6)
                     continue
                 if not res.is_success:
                     logger.warning("Gemini chat HTTP %s on %s: %s", res.status_code, model, res.text[:200])

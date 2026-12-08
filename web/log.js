@@ -1,6 +1,6 @@
 import {tr,lang,locale} from './language.js?v=menu-2';
 import {$,esc,fmt,nutrientText,select,field,meals,sources,api,modal,close,notice,submit} from './core.js?v=v2-7';
-import {words,bindVoice,choiceNumber} from './voice.js?v=v2-7';
+import {words,bindVoice,choiceNumber} from './voice.js?v=v3-0';
 import {photoPanel,updateSummary,loadSnapshot,bindTotalWeight} from './photo-summary.js?v=menu-2';
 const units={get butir(){return tr("Butir telur")},get g(){return tr("Gram")},get centong(){return tr("Centong")},get potong(){return tr("Potong")},get sdm(){return tr("Sendok makan")},get mangkuk(){return tr("Mangkuk")}};
 const approximate={butir:50,g:1,centong:100,potong:50,sdm:10,mangkuk:150};
@@ -211,7 +211,23 @@ function barcodeUI(){
    const f=await api('/foods/barcode/'+encodeURIComponent(code));
    box.innerHTML=`<div class="result"><div><strong>${esc(f.name)}</strong><small>Open Food Facts · ${fmt(f.calories)} ${tr("kkal")} per 100 g</small><small class="nutrients">${esc(nutrientText(f))}</small></div><button class="btn" type="button" id="barcode-add">＋ ${tr("Tambah")}</button></div>`;
    $('#barcode-add').onclick=()=>{addFood(f);notice(words('Produk ditambahkan ke catatan.','Product added to log.'))};
-  }catch(ex){err.textContent=ex.message}
+  }catch(ex){
+   err.textContent=ex.message;
+   if(/belum ada|tidak ditemukan|not found/i.test(ex.message)){
+    box.innerHTML=`<button class="ghost" type="button" id="barcode-register" style="margin-top:8px">＋ ${words('Tambahkan produk barcode ini ke katalog bersama','Add this barcode product to shared catalog')}</button>`;
+    $('#barcode-register').onclick=()=>{
+     modal(words('Tambah produk barcode','Add barcode product'),`<p class="sub">${words('Kode barcode:','Barcode:')} <strong>${esc(code)}</strong> · ${words('Salin nilai gizi per 100 g / 100 ml dari kemasan.','Copy nutrition per 100 g / 100 ml from the label.')}</p><form>${field(tr('Nama makanan'),'name','text','maxlength="100"')}${field(tr('Energi')+' ('+tr('kkal')+')','calories','number','step="any" min="0" max="1000"')}<div class="pair">${field(tr('Karbohidrat')+' (g)','carbs_g','number','step="any" min="0" max="100"')}${field('Protein (g)','protein_g','number','step="any" min="0" max="100"')}</div>${field(tr('Lemak')+' (g)','fat_g','number','step="any" min="0" max="100"')}<label class="field">${tr('Serat (g, opsional)')}<input name="fiber_g" type="number" step="any" min="0" max="100"></label><p class="error" role="alert"></p><div class="actions"><button class="btn" type="submit">${words('Simpan ke katalog bersama','Save to shared catalog')}</button><button class="ghost" type="button" id="bc-back">${tr('Kembali')}</button></div></form>`);
+     $('#bc-back').onclick=show;
+     submit($('#modal-body form'),async d=>{
+      for(const k of ['calories','carbs_g','protein_g','fat_g'])d[k]=Number(d[k]);
+      d.fiber_g=d.fiber_g===''?null:Number(d.fiber_g);
+      d.code=code;
+      const saved=await api('/foods/barcode','POST',d);
+      show();addFood(saved);notice(words('Produk barcode tersimpan ke katalog bersama!','Barcode product saved to shared catalog!'));
+     });
+    };
+   }
+  }
   finally{$('#barcode-lookup').disabled=false}
  };
  $('#barcode-lookup').onclick=lookup;

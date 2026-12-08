@@ -166,3 +166,7 @@ class ReminderSettings(Model):
 class WeightLog(Model):
     weight_kg: float = Field(ge=25, le=300)
     target_weight_kg: float | None = Field(default=None, ge=25, le=300)
+
+
+class BarcodeFoodCreate(Food):
+    code: str = Field(min_length=8, max_length=18)

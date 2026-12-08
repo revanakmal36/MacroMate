@@ -1,4 +1,5 @@
 import {lang} from './language.js?v=menu-2';
+import {api} from './core.js?v=v2-7';
 export const words=(id,en)=>lang==='en'?en:id;
 const numberWords=['satu|one|first|pertama','dua|two|second|kedua','tiga|three|third|ketiga','empat|four|fourth|keempat','lima|five|fifth|kelima','enam|six|sixth|keenam','tujuh|seven|seventh|ketujuh','delapan|eight|eighth|kedelapan'];
 export function choiceNumber(value){
@@ -23,14 +24,16 @@ export function bindVoice(button,status,accept){
   cancelActive?.();
   const native=window.ReactNativeWebView;
   const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+  const canRecord=Boolean(navigator.mediaDevices?.getUserMedia&&typeof window.MediaRecorder==='function');
   const speechLang=lang==='en'?'en-US':'id-ID';
-  if(!native&&(!Recognition||!window.isSecureContext)){status.textContent=failure('unavailable');return}
+  if(!native&&!Recognition&&!canRecord){status.textContent=failure('unavailable');return}
   const dialog=button.closest('dialog');
-  let rec,timer,cleanupObserver,ended=false,captured='';
+  let rec,mediaRec,mediaStream,recChunks=[],timer,cleanupObserver,ended=false,captured='',recordingMode=false;
   const request=Array.from(crypto.getRandomValues(new Uint32Array(2))).join('-');
+  const stopTracks=()=>{if(mediaStream){mediaStream.getTracks().forEach(t=>t.stop());mediaStream=null}};
   const done=(value,error)=>{
    if(ended)return;
-   ended=true;clearTimeout(timer);cleanupObserver?.disconnect();
+   ended=true;clearTimeout(timer);cleanupObserver?.disconnect();stopTracks();
    window.removeEventListener('macromate-voice',received);window.removeEventListener('hashchange',stop);
    dialog?.removeEventListener('close',stop);
    if(cancelActive===stop)cancelActive=null;
@@ -40,36 +43,74 @@ export function bindVoice(button,status,accept){
    status.textContent=finalVal?finalVal:(error?failure(error):'');
    if(finalVal)Promise.resolve(accept(finalVal)).catch(e=>{status.textContent=e.message});
   };
+  const startAudioUpload=async()=>{
+   if(!canRecord){done('','unavailable');return}
+   recordingMode=true;
+   try{
+    mediaStream=await navigator.mediaDevices.getUserMedia({audio:true});
+    const mime=['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg'].find(m=>MediaRecorder.isTypeSupported?.(m))||'';
+    mediaRec=mime?new MediaRecorder(mediaStream,{mimeType:mime}):new MediaRecorder(mediaStream);
+    recChunks=[];
+    mediaRec.ondataavailable=e=>{if(e.data&&e.data.size>0)recChunks.push(e.data)};
+    mediaRec.onstop=async()=>{
+     stopTracks();
+     if(ended||!recChunks.length){done('','no-speech');return}
+     if(status.isConnected)status.textContent=words('Memproses suara…','Transcribing voice…');
+     try{
+      const blob=new Blob(recChunks,{type:mediaRec.mimeType||'audio/webm'});
+      const form=new FormData();
+      form.set('file',blob,'voice.webm');
+      form.set('language',lang==='en'?'en':'id');
+      const res=await api('/voice/transcribe','POST',form);
+      done(res?.text?.trim()||'','no-speech');
+     }catch(err){
+      done('',err?.message?'unavailable':'no-speech');
+     }
+    };
+    mediaRec.start();
+    if(status.isConnected)status.textContent=words('Merekam suara… ucapkan lalu ketuk tombol lagi (maks 6 dtk)','Recording… speak then tap button again (max 6s)');
+    clearTimeout(timer);
+    timer=setTimeout(()=>{if(mediaRec&&mediaRec.state==='recording')mediaRec.stop()},6000);
+   }catch(err){
+    stopTracks();
+    const code=err?.name==='NotAllowedError'?'not-allowed':'unavailable';
+    done('',code);
+   }
+  };
   const startWebSpeech=()=>{
-   if(!Recognition||!window.isSecureContext){done('','unavailable');return}
+   if(!Recognition||!window.isSecureContext){startAudioUpload();return}
    try{
     rec=new Recognition();
     rec.lang=speechLang;rec.continuous=false;rec.interimResults=true;rec.maxAlternatives=1;
     rec.onresult=e=>{
      let transcript='';
-     for(let i=e.resultIndex;i<e.results.length;i++){
-      transcript+=e.results[i][0].transcript;
-     }
+     for(let i=e.resultIndex;i<e.results.length;i++)transcript+=e.results[i][0].transcript;
      captured=transcript.trim();
      if(captured&&status.isConnected)status.textContent=captured;
      if(e.results[e.results.length-1]?.isFinal&&captured)done(captured,'');
     };
-    rec.onerror=e=>{if(captured)done(captured,'');else done('',e.error)};
-    rec.onend=()=>{if(captured)done(captured,'');else done('','no-speech')};
+    rec.onerror=e=>{
+     if(captured){done(captured,'');return}
+     if(['service-not-allowed','network','language-not-supported'].includes(e.error)&&canRecord){startAudioUpload();return}
+     done('',e.error);
+    };
+    rec.onend=()=>{if(captured)done(captured,'');else if(!recordingMode)done('','no-speech')};
     rec.start();
-   }catch{done('','unavailable')}
+   }catch{startAudioUpload()}
   };
   const stop=()=>{
+   if(recordingMode&&mediaRec&&mediaRec.state==='recording'){mediaRec.stop();return}
    if(rec){try{rec.abort()}catch{}}
    if(native)native.postMessage(JSON.stringify({action:'cancel-voice',request}));
    done('','');
   };
   function received({detail}){
    if(detail?.request!==request)return;
-   // If native speech module isn't compiled into the APK yet, automatically fall back to WebView Speech API!
-   if(detail.error==='unavailable'&&Recognition&&window.isSecureContext){
+   // Native Android granted RECORD_AUDIO permission; if native speech module isn't bundled, use MediaRecorder + Gemini audio transcription!
+   if(detail.error==='unavailable'){
     window.removeEventListener('macromate-voice',received);
-    startWebSpeech();
+    if(Recognition&&!native)startWebSpeech();
+    else startAudioUpload();
     return;
    }
    done(detail.text?.trim(),detail.error);
@@ -88,6 +129,6 @@ export function bindVoice(button,status,accept){
    }else{
     startWebSpeech();
    }
-  }catch{done('','unavailable')}
+  }catch{startAudioUpload()}
  };
 }
