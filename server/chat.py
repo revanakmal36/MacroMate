@@ -351,7 +351,8 @@ async def _call_chat_provider(prov: str, messages: list[dict]) -> Answer:
 
         if prov == "gemini":
             primary = os.getenv("GEMINI_CHAT_MODEL") or os.getenv("GEMINI_MODEL") or "gemini-2.5-flash"
-            models_to_try = vision.gemini_model_chain(primary)
+            api_key = os.environ["GEMINI_API_KEY"].strip()
+            models_to_try = list(dict.fromkeys([*vision.gemini_model_chain(primary), *(await vision.discover_gemini_models(api_key))]))
             sys_text = messages[0]["content"]
             contents = [
                 {"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]}
@@ -369,7 +370,7 @@ async def _call_chat_provider(prov: str, messages: list[dict]) -> Answer:
                             "contents": contents,
                             "generationConfig": {
                                 "temperature": 0.45,
-                                "maxOutputTokens": 1200,
+                                "maxOutputTokens": 4096,
                                 "responseMimeType": "application/json",
                             },
                         },
@@ -389,8 +390,7 @@ async def _call_chat_provider(prov: str, messages: list[dict]) -> Answer:
                 if not res.is_success:
                     logger.warning("Gemini chat HTTP %s on %s: %s", res.status_code, model, res.text[:200])
                 res.raise_for_status()
-                parts = res.json()["candidates"][0]["content"]["parts"]
-                text_out = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
+                text_out = vision._extract_gemini_text(res.json())
                 return _parse_answer(text_out)
             raise last_err or HTTPException(503, "Model Gemini tidak tersedia.")
 

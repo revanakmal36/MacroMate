@@ -23,6 +23,46 @@ GEMINI_FALLBACK_MODELS = (
 )
 _DISCOVERED_GEMINI: tuple[float, list[str]] = (0.0, [])
 
+VISION_RESPONSE_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "items": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "item_name": {"type": "STRING"},
+                    "cooking_method": {"type": "STRING"},
+                    "weight_g": {"type": "NUMBER"},
+                    "optional": {"type": "BOOLEAN"},
+                    "search_en": {"type": "STRING"},
+                    "per_100g": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "calories": {"type": "NUMBER"},
+                            "carbs_g": {"type": "NUMBER"},
+                            "protein_g": {"type": "NUMBER"},
+                            "fat_g": {"type": "NUMBER"},
+                            "fiber_g": {"type": "NUMBER"},
+                        },
+                        "required": ["calories", "carbs_g", "protein_g", "fat_g", "fiber_g"],
+                    },
+                },
+                "required": ["item_name", "cooking_method", "weight_g", "optional", "search_en", "per_100g"],
+            },
+        }
+    },
+    "required": ["items"],
+}
+
+BREAD_RESPONSE_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "visibility": {"type": "STRING", "enum": ["clear", "absent", "uncertain"]},
+    },
+    "required": ["visibility"],
+}
+
 
 async def discover_gemini_models(api_key: str) -> list[str]:
     """Query Google's /v1beta/models endpoint (cached 1h) to find active flash models automatically."""
@@ -43,9 +83,14 @@ async def discover_gemini_models(api_key: str) -> list[str]:
             for item in res.json().get("models") or []:
                 methods = item.get("supportedGenerationMethods") or []
                 name = str(item.get("name") or "").removeprefix("models/")
-                if "generateContent" in methods and "flash" in name.lower() and "audio" not in name.lower() and "tts" not in name.lower() and "image" not in name.lower():
+                if (
+                    "generateContent" in methods
+                    and "flash" in name.lower()
+                    and "audio" not in name.lower()
+                    and "tts" not in name.lower()
+                    and "image" not in name.lower()
+                ):
                     found.append(name)
-            # Prefer newer versions (reverse alphabetical puts 3.x/2.5 before older)
             found.sort(reverse=True)
             if found:
                 _DISCOVERED_GEMINI = (now, found[:6])
@@ -103,6 +148,157 @@ def _strip_json_fences(text: str) -> str:
     return cleaned.strip()
 
 
+def _extract_gemini_text(data: dict) -> str:
+    """Extract non-thought text parts from a Gemini generateContent response."""
+    candidates = data.get("candidates") or []
+    if not candidates:
+        return ""
+    parts = (candidates[0].get("content") or {}).get("parts") or []
+    visible = [p.get("text", "") for p in parts if isinstance(p, dict) and not p.get("thought") and p.get("text")]
+    if visible:
+        return "".join(visible)
+    return "".join(p.get("text", "") for p in parts if isinstance(p, dict) and p.get("text"))
+
+
+def _extract_json_payload(raw: str):
+    cleaned = _strip_json_fences(raw)
+    if not cleaned:
+        raise ValueError("Empty model output")
+    try:
+        return json.loads(cleaned)
+    except ValueError:
+        pass
+    # Salvage outermost JSON object or array if surrounded by prose/thought text
+    for start_ch, end_ch in (("{", "}"), ("[", "]")):
+        start = cleaned.find(start_ch)
+        end = cleaned.rfind(end_ch)
+        if start != -1 and end > start:
+            try:
+                return json.loads(cleaned[start : end + 1])
+            except ValueError:
+                continue
+    raise ValueError("No valid JSON object found in model output")
+
+
+def _to_float(val, default: float = 0.0) -> float:
+    if val is None or isinstance(val, bool):
+        return default
+    if isinstance(val, (int, float)):
+        return float(val) if val == val else default
+    m = re.search(r"-?\d+(?:[.,]\d+)?", str(val))
+    if not m:
+        return default
+    try:
+        return float(m.group(0).replace(",", "."))
+    except ValueError:
+        return default
+
+
+def _clamp(val: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, val))
+
+
+def _normalize_vision_payload(raw: str) -> dict:
+    """Normalize minor LLM JSON quirks before strict VisionResult validation."""
+    data = _extract_json_payload(raw)
+    if isinstance(data, list):
+        raw_items = data
+    elif isinstance(data, dict):
+        raw_items = None
+        for key in ("items", "foods", "ingredients", "detections", "dishes", "food_items", "results"):
+            if isinstance(data.get(key), list):
+                raw_items = data[key]
+                break
+        if raw_items is None:
+            # Handle single-item dict returned directly
+            if any(k in data for k in ("item_name", "name", "food_name")):
+                raw_items = [data]
+            else:
+                raise ValueError("Missing items list in JSON response")
+    else:
+        raise ValueError("Unexpected JSON root type")
+
+    normalized = []
+    for entry in raw_items[:24]:
+        if not isinstance(entry, dict):
+            continue
+        item_name = str(
+            entry.get("item_name")
+            or entry.get("name")
+            or entry.get("food_name")
+            or entry.get("title")
+            or entry.get("label")
+            or ""
+        ).strip()[:100]
+        if not item_name:
+            continue
+
+        weight_raw = (
+            entry.get("weight_g")
+            if entry.get("weight_g") is not None
+            else entry.get("grams", entry.get("weight", entry.get("portion_g", entry.get("estimated_weight_g"))))
+        )
+        weight_g = _to_float(weight_raw, 100.0)
+        if weight_g <= 0:
+            weight_g = 100.0
+        weight_g = round(_clamp(weight_g, 1.0, 3000.0), 1)
+
+        cooking_method = str(
+            entry.get("cooking_method")
+            or entry.get("method")
+            or entry.get("preparation")
+            or ""
+        ).strip()[:60]
+
+        search_en = str(
+            entry.get("search_en")
+            or entry.get("english_name")
+            or entry.get("name_en")
+            or item_name
+        ).strip()[:100]
+
+        optional = bool(entry.get("optional", False))
+
+        p100 = (
+            entry.get("per_100g")
+            or entry.get("nutrition_per_100g")
+            or entry.get("nutrients")
+            or entry.get("macros_per_100g")
+            or entry.get("nutrition")
+            or entry
+        )
+        if not isinstance(p100, dict):
+            p100 = {}
+
+        carbs_g = round(_clamp(_to_float(p100.get("carbs_g", p100.get("carbs", p100.get("carbohydrates_g", p100.get("carbohydrates")))), 0.0), 0.0, 100.0), 2)
+        protein_g = round(_clamp(_to_float(p100.get("protein_g", p100.get("protein")), 0.0), 0.0, 100.0), 2)
+        fat_g = round(_clamp(_to_float(p100.get("fat_g", p100.get("fat", p100.get("fats_g", p100.get("total_fat_g")))), 0.0), 0.0, 100.0), 2)
+        fiber_g = round(_clamp(_to_float(p100.get("fiber_g", p100.get("fiber", p100.get("fibre_g", p100.get("dietary_fiber_g")))), 0.0), 0.0, 100.0), 2)
+        calories = _to_float(p100.get("calories", p100.get("kcal", p100.get("energy_kcal", p100.get("energy")))), 0.0)
+        if calories <= 0 and (carbs_g > 0 or protein_g > 0 or fat_g > 0):
+            calories = carbs_g * 4.0 + protein_g * 4.0 + fat_g * 9.0
+        calories = round(_clamp(calories, 0.0, 1000.0), 1)
+
+        normalized.append(
+            {
+                "item_name": item_name,
+                "cooking_method": cooking_method,
+                "weight_g": weight_g,
+                "optional": optional,
+                "search_en": search_en,
+                "per_100g": {
+                    "calories": calories,
+                    "carbs_g": carbs_g,
+                    "protein_g": protein_g,
+                    "fat_g": fat_g,
+                    "fiber_g": fiber_g,
+                },
+            }
+        )
+
+    return {"items": normalized}
+
+
 def clean_image(raw):
     try:
         with Image.open(io.BytesIO(raw)) as image:
@@ -147,9 +343,10 @@ async def groq_result_async(image, prompt=PROMPT, schema=VisionResult):
 
 
 async def gemini_result_async(image, prompt=PROMPT, schema=VisionResult):
-    instruction = prompt + "\nKembalikan HANYA JSON valid sesuai schema: " + json.dumps(schema.model_json_schema())
+    instruction = prompt + "\nKembalikan HANYA JSON valid dengan key 'items' sesuai skema."
     models = gemini_model_chain()
-    payload = {
+    response_schema = VISION_RESPONSE_SCHEMA if schema is VisionResult else BREAD_RESPONSE_SCHEMA
+    base_payload = {
         "systemInstruction": {"parts": [{"text": instruction}]},
         "contents": [
             {
@@ -160,7 +357,12 @@ async def gemini_result_async(image, prompt=PROMPT, schema=VisionResult):
                 ],
             }
         ],
-        "generationConfig": {"temperature": 0, "responseMimeType": "application/json", "maxOutputTokens": 4096},
+        "generationConfig": {
+            "temperature": 0,
+            "responseMimeType": "application/json",
+            "responseSchema": response_schema,
+            "maxOutputTokens": 8192,
+        },
     }
     api_key = os.environ["GEMINI_API_KEY"].strip()
     discovered = await discover_gemini_models(api_key)
@@ -173,7 +375,18 @@ async def gemini_result_async(image, prompt=PROMPT, schema=VisionResult):
         for idx, m in enumerate(models):
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
             try:
-                response = await client.post(url, headers={"x-goog-api-key": api_key}, json=payload)
+                response = await client.post(url, headers={"x-goog-api-key": api_key}, json=base_payload)
+                if response.status_code == 400:
+                    # Retry without responseSchema if a preview model rejects schema constraints
+                    fallback_payload = {
+                        **base_payload,
+                        "generationConfig": {
+                            "temperature": 0,
+                            "responseMimeType": "application/json",
+                            "maxOutputTokens": 8192,
+                        },
+                    }
+                    response = await client.post(url, headers={"x-goog-api-key": api_key}, json=fallback_payload)
             except (httpx.TimeoutException, httpx.ConnectError) as exc:
                 logger.warning("Gemini vision %s network/timeout: %s", m, exc)
                 last_status = 503
@@ -214,8 +427,7 @@ async def gemini_result_async(image, prompt=PROMPT, schema=VisionResult):
                 logger.warning("Gemini vision %s unexpected %s: %s", m, response.status_code, response.text[:200])
                 continue
             try:
-                parts = response.json()["candidates"][0]["content"]["parts"]
-                text_out = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
+                text_out = _extract_gemini_text(response.json())
                 cleaned = _strip_json_fences(text_out)
                 if cleaned:
                     return cleaned
@@ -249,7 +461,7 @@ async def transcribe_audio_async(audio_bytes: bytes, mime_type: str = "audio/web
                 ],
             }
         ],
-        "generationConfig": {"temperature": 0, "maxOutputTokens": 120},
+        "generationConfig": {"temperature": 0, "maxOutputTokens": 512},
     }
     api_key = os.environ["GEMINI_API_KEY"].strip()
     models = list(dict.fromkeys([*gemini_model_chain(), *(await discover_gemini_models(api_key))]))
@@ -263,8 +475,7 @@ async def transcribe_audio_async(audio_bytes: bytes, mime_type: str = "audio/web
                         await asyncio.sleep(0.5)
                     continue
                 res.raise_for_status()
-                parts = res.json()["candidates"][0]["content"]["parts"]
-                text = " ".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip().strip('"\' ')
+                text = _extract_gemini_text(res.json()).strip().strip('"\' ')
                 return text
             except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
                 continue
@@ -358,8 +569,10 @@ async def detect_async(image, food_hint: str = ""):
         prompt += f"\nPetunjuk nama makanan dari pengguna (opsional, tetap verifikasi komponen yang terlihat di foto): {clean_hint}"
     raw, used_prov = await _infer_with_fallback(image, prompt=prompt)
     try:
-        items = VisionResult.model_validate_json(_strip_json_fences(raw)).items
-    except (ValueError, KeyError, TypeError):
+        normalized = _normalize_vision_payload(raw)
+        items = VisionResult.model_validate(normalized).items
+    except (ValueError, KeyError, TypeError) as exc:
+        logger.warning("Vision response parse failed: %s | raw=%r", exc, (raw or "")[:400])
         raise HTTPException(502, "Model mengembalikan format yang tidak valid. Coba lagi atau catat manual.")
     items = await review_bread_async(image, items, used_prov)
     if not items:
