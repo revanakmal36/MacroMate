@@ -18,9 +18,40 @@ logger = logging.getLogger("uvicorn.error")
 GEMINI_FALLBACK_MODELS = (
     "gemini-2.5-flash",
     "gemini-2.5-flash-lite",
-    "gemini-2.0-flash",
-    "gemini-2.0-flash-lite",
+    "gemini-3-flash-preview",
+    "gemini-3.1-flash-lite-preview",
 )
+_DISCOVERED_GEMINI: tuple[float, list[str]] = (0.0, [])
+
+
+async def discover_gemini_models(api_key: str) -> list[str]:
+    """Query Google's /v1beta/models endpoint (cached 1h) to find active flash models automatically."""
+    import time
+    global _DISCOVERED_GEMINI
+    now = time.monotonic()
+    if _DISCOVERED_GEMINI[1] and now - _DISCOVERED_GEMINI[0] < 3600:
+        return _DISCOVERED_GEMINI[1]
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(10, connect=4)) as client:
+            res = await client.get(
+                "https://generativelanguage.googleapis.com/v1beta/models",
+                headers={"x-goog-api-key": api_key},
+            )
+            if not res.is_success:
+                return []
+            found = []
+            for item in res.json().get("models") or []:
+                methods = item.get("supportedGenerationMethods") or []
+                name = str(item.get("name") or "").removeprefix("models/")
+                if "generateContent" in methods and "flash" in name.lower() and "audio" not in name.lower() and "tts" not in name.lower() and "image" not in name.lower():
+                    found.append(name)
+            # Prefer newer versions (reverse alphabetical puts 3.x/2.5 before older)
+            found.sort(reverse=True)
+            if found:
+                _DISCOVERED_GEMINI = (now, found[:6])
+            return found[:6]
+    except Exception:
+        return []
 
 
 def configured_providers() -> list[str]:
@@ -132,8 +163,11 @@ async def gemini_result_async(image, prompt=PROMPT, schema=VisionResult):
         "generationConfig": {"temperature": 0, "responseMimeType": "application/json", "maxOutputTokens": 4096},
     }
     api_key = os.environ["GEMINI_API_KEY"].strip()
+    discovered = await discover_gemini_models(api_key)
+    models = list(dict.fromkeys([*models, *discovered]))
     last_status = 503
     last_detail = "Layanan foto Gemini sedang sibuk. Coba lagi beberapa detik lagi atau catat manual."
+    saw_rate_limit = False
 
     async with httpx.AsyncClient(timeout=httpx.Timeout(60, connect=8)) as client:
         for idx, m in enumerate(models):
@@ -156,15 +190,23 @@ async def gemini_result_async(image, prompt=PROMPT, schema=VisionResult):
                 raise HTTPException(503, "API key Gemini ditolak (401/403). Periksa GEMINI_API_KEY di Railway.")
             if response.status_code == 429:
                 logger.warning("Gemini vision %s rate-limited (429)", m)
+                saw_rate_limit = True
                 last_status = 429
                 last_detail = "Kuota permintaan Gemini (RPM/harian) tercapai. Tunggu 1 menit lalu coba lagi."
                 if idx < len(models) - 1:
                     await asyncio.sleep(0.8)
                 continue
-            if response.status_code in (404, 500, 502, 503, 504):
+            if response.status_code == 404:
+                logger.warning("Gemini vision %s not found (404), trying next active model", m)
+                if not saw_rate_limit:
+                    last_status = 503
+                    last_detail = "Nama model Gemini tidak tersedia (HTTP 404). Cek variabel GEMINI_MODEL di Railway."
+                continue
+            if response.status_code in (500, 502, 503, 504):
                 logger.warning("Gemini vision %s returned %s: %s", m, response.status_code, response.text[:160])
-                last_status = 503
-                last_detail = f"Server Gemini sedang sibuk (HTTP {response.status_code}). Coba lagi sebentar lagi."
+                if not saw_rate_limit:
+                    last_status = 503
+                    last_detail = f"Server Gemini sedang sibuk (HTTP {response.status_code}). Coba lagi sebentar lagi."
                 if idx < len(models) - 1:
                     await asyncio.sleep(0.7)
                 continue
@@ -210,7 +252,7 @@ async def transcribe_audio_async(audio_bytes: bytes, mime_type: str = "audio/web
         "generationConfig": {"temperature": 0, "maxOutputTokens": 120},
     }
     api_key = os.environ["GEMINI_API_KEY"].strip()
-    models = gemini_model_chain()
+    models = list(dict.fromkeys([*gemini_model_chain(), *(await discover_gemini_models(api_key))]))
     async with httpx.AsyncClient(timeout=httpx.Timeout(30, connect=6)) as client:
         for idx, m in enumerate(models):
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
