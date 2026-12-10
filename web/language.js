@@ -206,7 +206,16 @@ const translations={
  "Model mengembalikan format yang tidak valid. Coba lagi atau catat manual.": "Invalid model response. Try again or log manually.",
  "Makanan tidak terdeteksi. Coba foto yang lebih jelas atau catat manual.": "No food detected. Try a clearer photo or log manually.",
  "Izin kamera diperlukan untuk mengambil foto.": "Camera permission is required to take a photo.",
- "Foto gagal dibaca. Coba lagi atau pilih gambar lain.": "Unable to read the photo. Try again or choose another image."
+ "Foto gagal dibaca. Coba lagi atau pilih gambar lain.": "Unable to read the photo. Try again or choose another image.",
+ "Misalnya nasi, kangkung, brokoli, atau telur": "E.g., rice, spinach, broccoli, or eggs",
+ "Katalog bersama": "Shared catalog",
+ "Layanan foto Gemini sedang sibuk. Coba lagi beberapa detik lagi atau catat manual.": "Gemini photo service is busy. Please try again in a few seconds or log manually.",
+ "Koneksi ke Gemini melebihi batas waktu. Coba lagi atau gunakan foto yang lebih kecil.": "Connection to Gemini timed out. Try again or use a smaller photo.",
+ "Kuota permintaan Gemini (RPM/harian) tercapai. Tunggu 1 menit lalu coba lagi.": "Gemini rate limit reached. Please wait 1 minute and try again.",
+ "Transkripsi suara sedang sibuk. Coba lagi atau ketik manual.": "Voice transcription is busy. Try again or type manually.",
+ "Kode barcode harus terdiri dari 8–14 digit angka.": "Barcode must be 8–14 digits.",
+ "Produk barcode belum ada di database. Kamu bisa menambahkannya ke katalog bersama.": "Barcode product not found yet. You can add it to the shared catalog.",
+ "Makanan tidak ditemukan di katalog.": "Food not found in catalog."
 };
 export const tr=value=>lang==='en'?(Object.hasOwn(translations,value)?translations[value]:value):value;
 

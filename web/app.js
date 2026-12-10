@@ -1,9 +1,9 @@
-import './tanya-gizi.js?v=v3-0';
-import {tr,lang,locale,setLanguage} from './language.js?v=menu-2';
-import {$,esc,fmt,nutrientText,today,meals,sources,field,select,session,setSession,api,modal,close,notice,submit,dateText} from './core.js?v=v3-0';
-import {openLog,reviewDraft,setScanProvider} from './log.js?v=v3-0';
-import {plannerScreen} from './planner.js?v=menu-2';
-import {refreshReminder,reminderSettings} from './reminder.js?v=menu-2';
+import './tanya-gizi.js?v=v3-3';
+import {tr,lang,locale,setLanguage} from './language.js?v=v3-3';
+import {$,esc,fmt,nutrientText,today,meals,sources,field,select,session,setSession,api,modal,close,notice,submit,dateText} from './core.js?v=v3-3';
+import {openLog,reviewDraft,setScanProvider} from './log.js?v=v3-3';
+import {plannerScreen} from './planner.js?v=v3-3';
+import {refreshReminder,reminderSettings} from './reminder.js?v=v3-3';
 let day=today(),profile,serial=0,lastDashboard='',workoutState={goal:'',q:'',data:null};
 const words=(id,en)=>lang==='en'?en:id;
 const routes={

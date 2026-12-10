@@ -35,3 +35,13 @@ dialog.nutrition-chat {
 :root[data-theme="dark"] .chat-line.from-bot{background:#141e19;color:#f2f6f3;border-color:#384e44}
 :root[data-theme="dark"] .nutrition-fab{background:#9be04e;color:#0d1612;box-shadow:0 8px 24px #00000075}
 :root[data-theme="dark"] .nutrition-chat textarea:focus-visible{outline-color:#b4e872}
+
+.chat-chips{display:flex;flex-wrap:wrap;gap:.45rem;margin:.35rem 0 .2rem}
+.chat-chip{
+  border:1px solid var(--line);background:var(--paper);color:var(--ink);
+  border-radius:999px;padding:.35rem .72rem;font:inherit;font-size:.84rem;cursor:pointer;
+  transition:background .15s ease,border-color .15s ease;
+}
+.chat-chip:hover{background:#e5f1da;border-color:#648029}
+:root[data-theme="dark"] .chat-chip{background:#141e19;color:#eef4f0;border-color:#384e44}
+:root[data-theme="dark"] .chat-chip:hover{background:#243d2f;border-color:#9be04e}

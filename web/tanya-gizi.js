@@ -1,5 +1,5 @@
-import {api, session} from './core.js?v=v2-7';
-import {lang} from './language.js?v=menu-2';
+import {api, session} from './core.js?v=v3-3';
+import {lang} from './language.js?v=v3-3';
 
 const words = (id, en) => lang === 'en' ? en : id;
 const el = (tag, text = '') => {
@@ -10,7 +10,7 @@ const el = (tag, text = '') => {
 
 const styles = el('link');
 styles.rel = 'stylesheet';
-styles.href = new URL('./nutrition-chat.css?v=v2-7', import.meta.url).href;
+styles.href = new URL('./nutrition-chat.css?v=v3-3', import.meta.url).href;
 document.head.append(styles);
 
 function bubble(role, author, text, sources = []) {
@@ -84,11 +84,28 @@ launch.onclick = () => {
   const log = el('div');
   log.className = 'chat-log';
   log.setAttribute('role', 'log');
+  log.append(
+    bubble(
+      'from-bot',
+      'MacroMate',
+      words(
+        'Halo! Tanyakan apa saja soal gizi, ide menu, kalori, atau olahraga. Kamu bisa chat dalam Bahasa Indonesia maupun English—aku akan otomatis mengikuti bahasamu.',
+        'Hi! Ask me anything about nutrition, meal ideas, calories, or workouts. You can chat in English or Bahasa Indonesia—I’ll automatically match your language.'
+      )
+    )
+  );
+
   const note = el('p', words(
     'Pesan dan konteks percakapan dikirim ke penyedia AI yang dikonfigurasi. Hindari data identitas pribadi.',
     'Your messages and recent conversation are sent to the configured AI provider. Leave out identifying details.'
   ));
   note.className = 'fine';
+
+  const quickBar = el('div');
+  quickBar.className = 'chat-chips';
+  const prompts = lang === 'en'
+    ? ['High-protein lunch ideas', 'Home workout routine', 'How are my macros today?']
+    : ['Ide makan siang tinggi protein', 'Latihan olahraga di rumah', 'Gimana progres makro hari ini?'];
 
   const form = el('form');
   const ctxLabel = el('label');
@@ -108,7 +125,10 @@ launch.onclick = () => {
   input.maxLength = 800;
   input.required = true;
   input.rows = 2;
-  input.placeholder = words('Contoh: Rekomendasi menu makan siang atau gerakan olahraga di rumah?', 'Example: Lunch ideas or home workout exercises?');
+  input.placeholder = words(
+    'Contoh: Rekomendasi menu makan siang atau gerakan olahraga di rumah?',
+    'Example: Lunch ideas or home workout exercises?'
+  );
   label.append(input);
 
   const send = el('button', words('Kirim', 'Send'));
@@ -118,21 +138,12 @@ launch.onclick = () => {
 
   const status = el('p');
   status.setAttribute('role', 'status');
-  dialog.append(note, log, form, status);
-  document.body.append(dialog);
-  dialog.addEventListener('close', () => {
-    dialog.remove();
-    if (activeDialog === dialog) activeDialog = undefined;
-  }, {once:true});
-  dialog.showModal();
-  input.focus();
 
-  form.onsubmit = async event => {
-    event.preventDefault();
-    const question = input.value.trim();
+  async function sendQuestion(question) {
     if (!question || send.disabled) return;
     send.disabled = true;
     input.readOnly = true;
+    quickBar.hidden = true;
     status.textContent = words('Menyusun jawaban…', 'Preparing answer…');
     try {
       const result = await api('/chat', 'POST', {
@@ -157,5 +168,27 @@ launch.onclick = () => {
       input.readOnly = false;
       if (dialog.isConnected) input.focus();
     }
+  }
+
+  for (const text of prompts) {
+    const chip = el('button', text);
+    chip.type = 'button';
+    chip.className = 'chat-chip';
+    chip.onclick = () => sendQuestion(text);
+    quickBar.append(chip);
+  }
+
+  dialog.append(note, log, quickBar, form, status);
+  document.body.append(dialog);
+  dialog.addEventListener('close', () => {
+    dialog.remove();
+    if (activeDialog === dialog) activeDialog = undefined;
+  }, {once:true});
+  dialog.showModal();
+  input.focus();
+
+  form.onsubmit = async event => {
+    event.preventDefault();
+    await sendQuestion(input.value.trim());
   };
 };

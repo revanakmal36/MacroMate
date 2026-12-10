@@ -1,5 +1,5 @@
-import {lang} from './language.js?v=menu-2';
-import {api} from './core.js?v=v2-7';
+import {lang} from './language.js?v=v3-3';
+import {api} from './core.js?v=v3-3';
 export const words=(id,en)=>lang==='en'?en:id;
 const numberWords=['satu|one|first|pertama','dua|two|second|kedua','tiga|three|third|ketiga','empat|four|fourth|keempat','lima|five|fifth|kelima','enam|six|sixth|keenam','tujuh|seven|seventh|ketujuh','delapan|eight|eighth|kedelapan'];
 export function choiceNumber(value){

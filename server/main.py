@@ -11,7 +11,7 @@ import httpx
 from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import Response
-from . import auth, barcodes, catalog, vision, reference, local_names, recipes, workouts
+from . import auth, barcodes, catalog, food_i18n, vision, reference, local_names, recipes, workouts
 from .db import HOSTED, close_pool, db, init, uid, ROOT
 from .models import (
     BarcodeFoodCreate,
@@ -58,6 +58,14 @@ api.include_router(auth.router)
 from .chat import router as chat_router
 api.include_router(chat_router)
 user_dep = Depends(auth.current)
+
+
+def request_lang(request: Request, language: str | None = Query(None)) -> str:
+    raw = (language or request.headers.get("x-macromate-lang") or request.headers.get("accept-language") or "id").strip().lower()
+    return "en" if raw.startswith("en") else "id"
+
+
+lang_dep = Depends(request_lang)
 
 
 @app.get("/healthz", include_in_schema=False)
@@ -268,31 +276,38 @@ def menu(
 
 
 @api.get("/foods/search")
-def search(q: str = Query("", max_length=100), user=user_dep):
-    term = q.strip().lower()
+def search(q: str = Query("", max_length=100), lang: str = lang_dep, user=user_dep):
+    term = q.strip()
     with db() as c:
-        return c.all(
+        rows = c.all(
             """SELECT f.* FROM foods f
                WHERE (f.created_by_user_id IS NULL OR f.created_by_user_id=?)
                  AND NOT (f.source='tkpi_kemenkes' AND f.id IN ('DR007','DR018'))
                  AND NOT EXISTS (
                      SELECT 1 FROM user_hidden_foods h WHERE h.user_id=? AND h.food_id=f.id
-                 )
-                 AND lower(f.name) LIKE ?
-               ORDER BY CASE WHEN lower(f.name)=? THEN 0 WHEN lower(f.name) LIKE ? THEN 1 ELSE 2 END, f.name
-               LIMIT 100""",
-            (user, user, "%" + term + "%", term, term + "%"),
+                 )""",
+            (user, user),
         )
+    scored = []
+    for row in rows:
+        rank = food_i18n.food_search_score(row, term, lang)
+        if rank is not None:
+            scored.append((rank, food_i18n.localize_food(row, lang)))
+    scored.sort(key=lambda pair: pair[0])
+    return [item for _, item in scored[:100]]
 
 
 @api.get("/foods/hidden")
-def list_hidden_foods(user=user_dep):
+def list_hidden_foods(lang: str = lang_dep, user=user_dep):
     with db() as c:
-        return c.all(
+        rows = c.all(
             """SELECT f.* FROM foods f JOIN user_hidden_foods h ON h.food_id=f.id
                WHERE h.user_id=? ORDER BY f.name""",
             (user,),
         )
+    localized = [food_i18n.localize_food(r, lang) for r in rows]
+    localized.sort(key=lambda r: (r.get("name") or "").casefold())
+    return localized
 
 
 @api.delete("/foods/{fid}")
@@ -324,7 +339,7 @@ def restore_food(fid: str, user=user_dep):
 
 
 @api.get("/foods/barcode/{code}")
-async def lookup_barcode(code: str, user=user_dep):
+async def lookup_barcode(code: str, lang: str = lang_dep, user=user_dep):
     clean = re.sub(r"\D", "", code)
     if not 8 <= len(clean) <= 14:
         raise HTTPException(422, "Kode barcode harus terdiri dari 8–14 digit angka.")
@@ -334,7 +349,7 @@ async def lookup_barcode(code: str, user=user_dep):
             (clean,),
         )
         if cached:
-            return cached
+            return food_i18n.localize_food(cached, lang)
     parsed = await barcodes.fetch_barcode_external(clean)
     if not parsed:
         raise HTTPException(404, "Produk barcode belum ada di database. Kamu bisa menambahkannya ke katalog bersama.")
@@ -354,13 +369,13 @@ async def lookup_barcode(code: str, user=user_dep):
     with db(True) as c:
         existing = catalog.find_existing_food(c, row["name"])
         if existing:
-            return existing
+            return food_i18n.localize_food(existing, lang)
         c.run(
             """INSERT INTO foods(id,name,source,source_ref,created_by_user_id,calories,carbs_g,protein_g,fat_g,fiber_g)
                VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING""",
             tuple(row.values()),
         )
-        return c.one("SELECT * FROM foods WHERE id=?", (fid,)) or row
+        return food_i18n.localize_food(c.one("SELECT * FROM foods WHERE id=?", (fid,)) or row, lang)
 
 
 @api.post("/foods/barcode", status_code=201)
@@ -491,16 +506,18 @@ def refresh_choices(c, choices):
     return choices
 
 
-def meal_view(c, mid, user):
+def meal_view(c, mid, user, lang: str = "id"):
     row = meal_header(c, mid, user)
     choices = json.loads(row.pop("ai_raw_response") or "[]")
     row["has_photo"] = bool(row.pop("photo_key", None))
     row["meal_log_id"] = row["id"]
-    row["items"] = c.all("SELECT * FROM meal_log_items WHERE meal_log_id=? ORDER BY id", (mid,))
+    items = c.all("SELECT * FROM meal_log_items WHERE meal_log_id=? ORDER BY id", (mid,))
+    row["items"] = [food_i18n.localize_item_name(i, lang) for i in items]
     if row["status"] == "draft":
+        detected = [food_i18n.localize_item_name(d, lang) for d in refresh_choices(c, choices)]
         row.update(
-            detected_items=refresh_choices(c, choices),
-            accuracy_label="Estimasi Visual AI + Database Gizi",
+            detected_items=detected,
+            accuracy_label="AI photo estimate + food database" if lang == "en" else "Estimasi Visual AI + Database Gizi",
             vision_model_used=row["model"],
         )
     return row
@@ -539,23 +556,23 @@ def write_items(c, user, mid, body, candidates):
 
 
 @api.post("/meals/manual", status_code=201)
-def manual(body: Meal, user=user_dep):
+def manual(body: Meal, lang: str = lang_dep, user=user_dep):
     with db(True) as c:
         c.lock_user(user)
         mid = str(uuid5(NAMESPACE_URL, f"rasa/manual/{user}/{body.request_id}")) if body.request_id else uid()
         if body.request_id and c.one("SELECT id FROM meal_logs WHERE user_id=? AND id=?", (user, mid)):
-            return meal_view(c, mid, user)
+            return meal_view(c, mid, user, lang)
         c.run(
             """INSERT INTO meal_logs(id,user_id,logged_date,meal_type,input_method,status)
                VALUES(?,?,?,?,'manual','confirmed')""",
             (mid, user, checked_day(body.logged_date), body.meal_type),
         )
         write_items(c, user, mid, body, None)
-        return meal_view(c, mid, user)
+        return meal_view(c, mid, user, lang)
 
 
 @api.post("/meals/{mid}/duplicate", status_code=201)
-def duplicate_meal(mid: str, body: DuplicateMeal, user=user_dep):
+def duplicate_meal(mid: str, body: DuplicateMeal, lang: str = lang_dep, user=user_dep):
     target_day = checked_day(body.logged_date or today())
     with db(True) as c:
         c.lock_user(user)
@@ -593,15 +610,15 @@ def duplicate_meal(mid: str, body: DuplicateMeal, user=user_dep):
                     i["fiber_g"],
                 ),
             )
-        return meal_view(c, new_mid, user)
+        return meal_view(c, new_mid, user, lang)
 
 
 @api.get("/templates")
-def list_templates(user=user_dep):
+def list_templates(lang: str = lang_dep, user=user_dep):
     with db() as c:
         rows = c.all("SELECT * FROM meal_templates WHERE user_id=? ORDER BY created_at DESC", (user,))
     for r in rows:
-        r["items"] = json.loads(r.pop("items_json"))
+        r["items"] = [food_i18n.localize_item_name(i, lang) for i in json.loads(r.pop("items_json"))]
     return rows
 
 
@@ -715,20 +732,20 @@ def delete_water(wid: str, user=user_dep):
 
 
 @api.put("/meals/{mid}/confirm")
-def confirm(mid: str, body: Meal, user=user_dep):
+def confirm(mid: str, body: Meal, lang: str = lang_dep, user=user_dep):
     with db(True) as c:
         c.lock_user(user)
         row = meal_header(c, mid, user)
         if row["status"] == "confirmed":
-            return meal_view(c, mid, user)
+            return meal_view(c, mid, user, lang)
         write_items(c, user, mid, body, refresh_choices(c, json.loads(row["ai_raw_response"])))
-        return meal_view(c, mid, user)
+        return meal_view(c, mid, user, lang)
 
 
 @api.get("/meals/{mid}")
-def detail(mid: str, user=user_dep):
+def detail(mid: str, lang: str = lang_dep, user=user_dep):
     with db() as c:
-        return meal_view(c, mid, user)
+        return meal_view(c, mid, user, lang)
 
 
 @api.get("/meals/{mid}/photo")
@@ -834,6 +851,7 @@ async def scan(
     share_with_groq: bool = Form(False),
     share_with_ai: bool = Form(False),
     food_hint: str = Form(""),
+    lang: str = lang_dep,
     user=user_dep,
 ):
     active_prov = vision.provider()
@@ -860,7 +878,7 @@ async def scan(
                 raise HTTPException(429, "Kuota pemindaian harian sudah tercapai.")
     key = None
     try:
-        items = await vision.detect_async(image, food_hint=food_hint)
+        items = await vision.detect_async(image, food_hint=food_hint, language=lang)
         mid = uid()
         if not vision.HOSTED or os.getenv("S3_BUCKET"):
             key = f"{user}/{mid}.jpg"
@@ -872,7 +890,7 @@ async def scan(
                    ai_raw_response,model) VALUES(?,?,?,?,'ai_photo','draft',?,?,?)""",
                 (mid, user, day, meal_type, key, json.dumps(candidates), vision.model_name()),
             )
-            return meal_view(c, mid, user)
+            return meal_view(c, mid, user, lang)
     except Exception:
         if scan_limit > 0:
             with db(True) as c:
@@ -946,7 +964,7 @@ def dismiss_reminder(user=user_dep):
 
 
 @api.get("/dashboard/daily")
-def daily(day: date | None = Query(None, alias="date"), user=user_dep):
+def daily(day: date | None = Query(None, alias="date"), lang: str = lang_dep, user=user_dep):
     day = day or today()
     with db() as c:
         target = target_view(
@@ -961,7 +979,7 @@ def daily(day: date | None = Query(None, alias="date"), user=user_dep):
                ORDER BY created_at,id""",
             (user, str(day)),
         )
-        all_meals = [meal_view(c, r["id"], user) for r in rows]
+        all_meals = [meal_view(c, r["id"], user, lang) for r in rows]
         meals = [r for r in all_meals if r["status"] == "confirmed"]
         totals = {k: round(sum(i[k] for m in meals for i in m["items"]), 2) for k in NUTRIENTS}
         goals = {"calories": target["energy"]["target_calories"], **target["macronutrients"]} if target else {}

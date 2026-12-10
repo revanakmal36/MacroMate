@@ -1,4 +1,4 @@
-import {tr,lang,locale} from './language.js?v=menu-2';
+import {tr,lang,locale} from './language.js?v=v3-3';
 export const $=s=>document.querySelector(s);
 export const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const fmt=(v,n=0)=>Number(v??0).toLocaleString(locale,{maximumFractionDigits:n});
@@ -34,7 +34,7 @@ export function setSession(v){
 }
 let renewing;
 export async function api(path,method='GET',body,second=false,asBlob=false){
- const token=session();const headers={};
+ const token=session();const headers={'X-MacroMate-Lang':lang};
  if(token)headers.Authorization='Bearer '+token.access_token;
  if(body && !(body instanceof FormData))headers['Content-Type']='application/json';
  let r;
