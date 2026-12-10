@@ -1,94 +1,3 @@
-ID_LANG_WORDS = {
-    "apa", "apakah", "bagaimana", "gimana", "kenapa", "mengapa", "berapa", "dimana", "kapan", "siapa",
-    "saya", "aku", "gue", "gw", "kamu", "anda", "kita", "kami", "yang", "untuk", "buat", "dengan", "dari",
-    "tidak", "gak", "ga", "nggak", "bukan", "bisa", "boleh", "mau", "ingin", "tolong", "kasih", "beri",
-    "rekomendasi", "saran", "makan", "makanan", "sarapan", "siang", "malam", "camilan", "ngemil", "minum",
-    "air", "nasi", "ayam", "telur", "tempe", "tahu", "sayur", "buah", "kalori", "lemak", "karbo",
-    "karbohidrat", "serat", "gula", "berat", "badan", "turun", "turunkan", "naik", "naikkan", "olahraga",
-    "latihan", "otot", "rumah", "sehat", "hari", "ini", "dong", "nih", "ya", "yah", "yuk", "halo", "hai",
-    "makasih", "terima", "resep", "lauk", "porsi", "tubuh", "bagus", "baik", "kalau", "kalo", "jika",
-    "atau", "tapi", "tetapi", "sudah", "udah", "belum", "lagi", "banget", "sangat", "cukup", "kurang", "lebih",
-    "gerakan", "kardio", "lari", "bakar", "gizi", "menu", "sore", "pagi", "kabar", "kabarmu", "capek",
-}
-EN_LANG_WORDS = {
-    "what", "whats", "how", "hows", "why", "when", "where", "who", "which", "should", "could", "would",
-    "can", "will", "please", "give", "recommend", "suggest", "idea", "ideas", "meal", "meals", "food",
-    "foods", "eat", "eating", "breakfast", "lunch", "dinner", "snack", "drink", "water", "rice", "chicken",
-    "egg", "eggs", "healthy", "calories", "calorie", "carbs", "carbohydrate", "fat", "fiber", "fibre",
-    "sugar", "weight", "lose", "loss", "gain", "build", "muscle", "workout", "workouts", "exercise",
-    "exercises", "home", "gym", "today", "daily", "target", "goal", "recipe", "recipes", "portion", "grams",
-    "about", "with", "for", "from", "the", "is", "are", "my", "me", "i", "you", "your", "hello", "hi", "hey",
-    "thanks", "thank", "good", "best", "much", "many", "need", "want", "help", "routine", "macros", "high",
-}
-
-
-def detect_reply_language(question: str, default_lang: str = "id") -> str:
-    """Follow UI default language, but reactively switch when the user writes in Indonesian or English."""
-    tokens = re.findall(r"[a-z]+", (question or "").casefold())
-    if not tokens:
-        return default_lang
-    id_score = sum(1 for t in tokens if t in ID_LANG_WORDS)
-    en_score = sum(1 for t in tokens if t in EN_LANG_WORDS)
-    if id_score > en_score:
-        return "id"
-    if en_score > id_score:
-        return "en"
-    return default_lang
-
-
-@router.post("/chat")
-async def chat(body: Question, user=Depends(auth.current)):
-    message = " ".join(body.question.casefold().split())
-    message = " ".join(re.sub(r"[.!…,?]+", " ", message).split())
-    reply_lang = detect_reply_language(body.question, body.language)
-
-    quick = (
-        ({"halo", "hai", "hei"}, "Halo! Ada yang ingin kamu tanyakan soal gizi, menu makan, atau olahraga hari ini?"),
-        ({"hi", "hello", "hey"}, "Hi! What would you like to ask about nutrition, meals, or workouts today?"),
-        ({"terima kasih", "terima kasih banyak", "makasih", "makasih ya"}, "Sama-sama! Senang bisa membantu."),
-        ({"thanks", "thank you"}, "You're welcome! Happy to help."),
-        ({"sampai jumpa", "dadah"}, "Sampai jumpa!"),
-        ({"bye", "goodbye"}, "See you!"),
-    )
-    for phrases, reply_txt in quick:
-        if message in phrases:
-            return {"text": reply_txt, "sources": [], "mode": "conversation"}
-
-    q_lower = body.question.casefold()
-    wants_menu = any(k in q_lower for k in MENU_KEYWORDS)
-    wants_workout = any(k in q_lower for k in WORKOUT_KEYWORDS)
-
-    ctx = _daily_context(user) if body.include_context else None
-    menu_meal, menu_items = _menu_suggestions(user, body.question, reply_lang) if wants_menu else ("lunch", [])
-    workout_plan = _workout_suggestions(user, body.question, reply_lang) if wants_workout else None
-
-    providers = vision.configured_providers()
-    if not providers:
-        return _offline_fallback(user, body.question, reply_lang, ctx, wants_menu, wants_workout)
-
-    prompt = """You are MacroMate, a warm, responsive, interactive Nutrition, Fitness & Wellness Coach.
-
-Language rule (VERY IMPORTANT):
-- Always mirror the exact language of the user's latest message: if the user asks in Indonesian, reply naturally in Indonesian even when the app's default UI language is English; if the user asks in English, reply naturally in English even when the app's default UI language is Indonesian.
-- Only use the app's default UI language when the user's message is language-neutral or ambiguous.
-
-Scope & behavior:
-- Answer ANY question related to nutrition, food, calories, macronutrients (carbs, protein, fat, fiber, sugar, sodium), hydration, meal planning, body composition, exercise/workouts, recovery, sleep, and general healthy lifestyle using sound, evidence-based nutrition and sports science.
-- Respond warmly and naturally to friendly greetings or casual check-ins (e.g., "apa kabar", "how are you", "lagi capek", "bingung mulai dari mana"), then gently invite a nutrition/workout topic.
-- If the user asks something completely unrelated to health, nutrition, or fitness (e.g., coding, politics, celebrity gossip, math homework), politely decline in 1–2 friendly sentences and remind them you focus on nutrition, fitness, and wellness.
-- Do not diagnose medical conditions, prescribe medication, or recommend extreme/unsafe diets; advise consulting a doctor or registered dietitian for clinical/medical concerns.
-- When `user_journal_summary` is provided, personalize your advice to their actual remaining calories, macros, weight goal, and water intake today.
-- When `recommended_menus` is provided, feature 2–3 concrete dishes from it with their calories, macros, and ingredients.
-- When `recommended_workouts` is provided, feature concrete exercises from it with sets/reps and brief step-by-step form tips.
-
-Output format:
-Return ONLY valid JSON: {"text": "your helpful conversational reply without markdown links", "sources": ["optional list of relevant evidence keys from: protein, training, diet, energy, intake, photo, activity, menu"]}.
-"""
-    sys_parts = [
-        prompt,
-        "Default UI language: " + ("English" if body.language == "en" else "Indonesian"),
-        "Detected user message language: " + ("English" if reply_lang == "en" else "Indonesian"),
-    ]
 import asyncio
 """Responsive, natural nutrition, workout, and health assistant powered by Gemini/Groq/Ollama."""
 import json
@@ -498,41 +407,84 @@ async def _call_chat_provider(prov: str, messages: list[dict]) -> Answer:
         return _parse_answer(res.json()["message"]["content"])
 
 
+ID_LANG_WORDS = {
+    "apa", "apakah", "bagaimana", "gimana", "kenapa", "mengapa", "berapa", "dimana", "kapan", "siapa",
+    "saya", "aku", "gue", "gw", "kamu", "anda", "kita", "kami", "yang", "untuk", "buat", "dengan", "dari",
+    "tidak", "gak", "ga", "nggak", "bukan", "bisa", "boleh", "mau", "ingin", "tolong", "kasih", "beri",
+    "rekomendasi", "saran", "makan", "makanan", "sarapan", "siang", "malam", "camilan", "ngemil", "minum",
+    "air", "nasi", "ayam", "telur", "tempe", "tahu", "sayur", "buah", "kalori", "lemak", "karbo",
+    "karbohidrat", "serat", "gula", "berat", "badan", "turun", "turunkan", "naik", "naikkan", "olahraga",
+    "latihan", "otot", "rumah", "sehat", "hari", "ini", "dong", "nih", "ya", "yah", "yuk", "halo", "hai",
+    "makasih", "terima", "resep", "lauk", "porsi", "tubuh", "bagus", "baik", "kalau", "kalo", "jika",
+    "atau", "tapi", "tetapi", "sudah", "udah", "belum", "lagi", "banget", "sangat", "cukup", "kurang", "lebih",
+    "gerakan", "kardio", "lari", "bakar", "gizi", "menu", "sore", "pagi", "kabar", "kabarmu", "capek",
+}
+EN_LANG_WORDS = {
+    "what", "whats", "how", "hows", "why", "when", "where", "who", "which", "should", "could", "would",
+    "can", "will", "please", "give", "recommend", "suggest", "idea", "ideas", "meal", "meals", "food",
+    "foods", "eat", "eating", "breakfast", "lunch", "dinner", "snack", "drink", "water", "rice", "chicken",
+    "egg", "eggs", "healthy", "calories", "calorie", "carbs", "carbohydrate", "fat", "fiber", "fibre",
+    "sugar", "weight", "lose", "loss", "gain", "build", "muscle", "workout", "workouts", "exercise",
+    "exercises", "home", "gym", "today", "daily", "target", "goal", "recipe", "recipes", "portion", "grams",
+    "about", "with", "for", "from", "the", "is", "are", "my", "me", "i", "you", "your", "hello", "hi", "hey",
+    "thanks", "thank", "good", "best", "much", "many", "need", "want", "help", "routine", "macros", "high",
+}
+
+
+def detect_reply_language(question: str, default_lang: str = "id") -> str:
+    """Follow UI default language, but reactively switch when the user writes in Indonesian or English."""
+    tokens = re.findall(r"[a-z]+", (question or "").casefold())
+    if not tokens:
+        return default_lang
+    id_score = sum(1 for t in tokens if t in ID_LANG_WORDS)
+    en_score = sum(1 for t in tokens if t in EN_LANG_WORDS)
+    if id_score > en_score:
+        return "id"
+    if en_score > id_score:
+        return "en"
+    return default_lang
+
+
+
 @router.post("/chat")
 async def chat(body: Question, user=Depends(auth.current)):
     message = " ".join(body.question.casefold().split())
     message = " ".join(re.sub(r"[.!…,?]+", " ", message).split())
+    reply_lang = detect_reply_language(body.question, body.language)
 
     quick = (
-        ({"halo", "hai", "hei", "hi", "hello", "hey"},
-         "Halo! Ada yang ingin kamu tanyakan soal gizi, menu makan, atau olahraga hari ini?",
-         "Hi! What would you like to ask about nutrition, meals, or workouts today?"),
-        ({"terima kasih", "terima kasih banyak", "makasih", "makasih ya", "thanks", "thank you"},
-         "Sama-sama! Senang bisa membantu.", "You're welcome! Happy to help."),
-        ({"sampai jumpa", "dadah", "bye", "goodbye"}, "Sampai jumpa!", "See you!"),
+        ({"halo", "hai", "hei"}, "Halo! Ada yang ingin kamu tanyakan soal gizi, menu makan, atau olahraga hari ini?"),
+        ({"hi", "hello", "hey"}, "Hi! What would you like to ask about nutrition, meals, or workouts today?"),
+        ({"terima kasih", "terima kasih banyak", "makasih", "makasih ya"}, "Sama-sama! Senang bisa membantu."),
+        ({"thanks", "thank you"}, "You're welcome! Happy to help."),
+        ({"sampai jumpa", "dadah"}, "Sampai jumpa!"),
+        ({"bye", "goodbye"}, "See you!"),
     )
-    for phrases, id_txt, en_txt in quick:
+    for phrases, reply_txt in quick:
         if message in phrases:
-            return {"text": en_txt if body.language == "en" else id_txt, "sources": [], "mode": "conversation"}
+            return {"text": reply_txt, "sources": [], "mode": "conversation"}
 
     q_lower = body.question.casefold()
     wants_menu = any(k in q_lower for k in MENU_KEYWORDS)
     wants_workout = any(k in q_lower for k in WORKOUT_KEYWORDS)
 
     ctx = _daily_context(user) if body.include_context else None
-    menu_meal, menu_items = _menu_suggestions(user, body.question, body.language) if wants_menu else ("lunch", [])
-    workout_plan = _workout_suggestions(user, body.question, body.language) if wants_workout else None
+    menu_meal, menu_items = _menu_suggestions(user, body.question, reply_lang) if wants_menu else ("lunch", [])
+    workout_plan = _workout_suggestions(user, body.question, reply_lang) if wants_workout else None
 
     providers = vision.configured_providers()
     if not providers:
         return _offline_fallback(user, body.question, reply_lang, ctx, wants_menu, wants_workout)
 
-    prompt = """You are MacroMate, a warm, responsive, conversational Nutrition, Fitness & Wellness Coach.
-Respond directly and naturally in the requested language (Indonesian or English).
+    prompt = """You are MacroMate, a warm, responsive, interactive Nutrition, Fitness & Wellness Coach.
+
+Language rule (VERY IMPORTANT):
+- Always mirror the exact language of the user's latest message: if the user asks in Indonesian, reply naturally in Indonesian even when the app's default UI language is English; if the user asks in English, reply naturally in English even when the app's default UI language is Indonesian.
+- Only use the app's default UI language when the user's message is language-neutral or ambiguous.
 
 Scope & behavior:
 - Answer ANY question related to nutrition, food, calories, macronutrients (carbs, protein, fat, fiber, sugar, sodium), hydration, meal planning, body composition, exercise/workouts, recovery, sleep, and general healthy lifestyle using sound, evidence-based nutrition and sports science.
-- Respond warmly and naturally to friendly greetings or casual check-ins (e.g., "apa kabar", "lagi capek", "bingung mulai dari mana"), then gently invite a nutrition/workout topic.
+- Respond warmly and naturally to friendly greetings or casual check-ins (e.g., "apa kabar", "how are you", "lagi capek", "bingung mulai dari mana"), then gently invite a nutrition/workout topic.
 - If the user asks something completely unrelated to health, nutrition, or fitness (e.g., coding, politics, celebrity gossip, math homework), politely decline in 1–2 friendly sentences and remind them you focus on nutrition, fitness, and wellness.
 - Do not diagnose medical conditions, prescribe medication, or recommend extreme/unsafe diets; advise consulting a doctor or registered dietitian for clinical/medical concerns.
 - When `user_journal_summary` is provided, personalize your advice to their actual remaining calories, macros, weight goal, and water intake today.
@@ -542,7 +494,11 @@ Scope & behavior:
 Output format:
 Return ONLY valid JSON: {"text": "your helpful conversational reply without markdown links", "sources": ["optional list of relevant evidence keys from: protein, training, diet, energy, intake, photo, activity, menu"]}.
 """
-    sys_parts = [prompt, "Language: " + ("English" if body.language == "en" else "Indonesian")]
+    sys_parts = [
+        prompt,
+        "Default UI language: " + ("English" if body.language == "en" else "Indonesian"),
+        "Detected user message language: " + ("English" if reply_lang == "en" else "Indonesian"),
+    ]
     if ctx:
         sys_parts.append("user_journal_summary: " + json.dumps(ctx))
     if menu_items:
@@ -594,7 +550,7 @@ Return ONLY valid JSON: {"text": "your helpful conversational reply without mark
             continue
 
     if answer is None:
-        return _offline_fallback(user, body.question, body.language, ctx, wants_menu, wants_workout)
+        return _offline_fallback(user, body.question, reply_lang, ctx, wants_menu, wants_workout)
 
     out_sources = [{"name": EVIDENCE[k][0], "url": EVIDENCE[k][1]} for k in dict.fromkeys(answer.sources) if k in EVIDENCE and EVIDENCE[k][1]]
     if wants_menu and menu_items:
