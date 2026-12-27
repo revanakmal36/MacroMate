@@ -8,9 +8,16 @@ from uuid import uuid4
 from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA = Path(os.getenv("RASA_DATA", ROOT / "data")).resolve()
+IS_VERCEL = bool(os.getenv("VERCEL"))
+DEFAULT_DATA = Path("/tmp/macromate_data") if IS_VERCEL else (ROOT / "data")
+DATA = Path(os.getenv("RASA_DATA", DEFAULT_DATA)).resolve()
 PG = os.getenv("DATABASE_URL", "")
-HOSTED = os.getenv("RASA_HOSTED") == "1" or os.getenv("RENDER") == "true" or bool(os.getenv("RAILWAY_ENVIRONMENT"))
+HOSTED = (
+    os.getenv("RASA_HOSTED") == "1"
+    or os.getenv("RENDER") == "true"
+    or bool(os.getenv("RAILWAY_ENVIRONMENT"))
+    or IS_VERCEL
+)
 if HOSTED:
     url = urlsplit(PG)
     if url.scheme not in {"postgresql", "postgres"} or not url.hostname:
@@ -44,8 +51,8 @@ def _get_pool():
 
             _pool = ConnectionPool(
                 conninfo=PG,
-                min_size=int(os.getenv("PG_POOL_MIN", "1")),
-                max_size=int(os.getenv("PG_POOL_MAX", "10")),
+                min_size=int(os.getenv("PG_POOL_MIN", "0" if IS_VERCEL else "1")),
+                max_size=int(os.getenv("PG_POOL_MAX", "4" if IS_VERCEL else "10")),
                 timeout=15.0,
                 max_lifetime=300.0,
                 max_idle=120.0,
@@ -124,6 +131,15 @@ def db(write=False):
 
 
 def init():
+    # Fast path on Vercel serverless: skip heavy seeding/dedupe if Neon DB is already initialized.
+    if IS_VERCEL and PG:
+        try:
+            with db() as c:
+                row = c.one("SELECT COUNT(*) AS n FROM foods")
+                if row and int(row["n"]) >= 100:
+                    return
+        except Exception:
+            pass
     with db(True) as c:
         for statement in (ROOT / "db/schema.sql").read_text().split(";"):
             if statement.strip():
