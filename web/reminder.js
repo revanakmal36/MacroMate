@@ -1,6 +1,6 @@
-import {lang,tr} from './language.js?v=v4-1';
-import {api,esc,fmt,session} from './core.js?v=v4-1';
-import {words} from './voice.js?v=v4-1';
+import {lang,tr} from './language.js?v=v4-2';
+import {api,esc,fmt,session} from './core.js?v=v4-2';
+import {words} from './voice.js?v=v4-2';
 
 let generation=0;
 const prefKey=id=>'macromate-device-reminder-'+id;

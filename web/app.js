@@ -1,12 +1,11 @@
-import './tanya-gizi.js?v=v4-1';
-import {tr,lang,locale,setLanguage} from './language.js?v=v4-1';
-import {$,esc,fmt,nutrientText,today,defaultMealType,meals,sources,field,select,session,setSession,api,modal,close,notice,submit,dateText,cacheGet,cacheSet,cacheClearAll} from './core.js?v=v4-1';
-import {openLog,reviewDraft,setScanProvider,prefetchCatalog,setRecentFoods} from './log.js?v=v4-1';
-import {plannerScreen} from './planner.js?v=v4-1';
-import {refreshReminder,reminderSettings} from './reminder.js?v=v4-1';
-import {mountFastingCard} from './fasting.js?v=v4-1';
+import './tanya-gizi.js?v=v4-2';
+import {tr,words,lang,locale,isRtl,setLanguage} from './language.js?v=v4-2';
+import {$,esc,fmt,nutrientText,today,defaultMealType,meals,sources,field,select,session,setSession,api,modal,close,notice,submit,dateText,cacheGet,cacheSet,cacheClearAll} from './core.js?v=v4-2';
+import {openLog,reviewDraft,setScanProvider,prefetchCatalog,setRecentFoods} from './log.js?v=v4-2';
+import {plannerScreen} from './planner.js?v=v4-2';
+import {refreshReminder,reminderSettings} from './reminder.js?v=v4-2';
+import {mountFastingCard} from './fasting.js?v=v4-2';
 let day=today(),profile,serial=0,lastDashboard='',workoutState={goal:'',q:'',data:null},curBundle=null,lastResumeAt=0;
-const words=(id,en)=>lang==='en'?en:id;
 const routes={
   get hari(){return tr("Jurnal")},
   get menu(){return tr("Menu")},
@@ -79,13 +78,14 @@ function showLanguages(open){
 }
 function updateHeader(){
  document.documentElement.lang=lang;
- document.title=lang==='en'?'MacroMate — Daily food journal':'MacroMate — Jurnal gizi harian';
- const label=lang==='en'?'Change language':'Ganti bahasa';
+ document.documentElement.dir=isRtl()?'rtl':'ltr';
+ document.title=words('MacroMate — Jurnal gizi harian','MacroMate — Daily food journal');
+ const label=words('Ganti bahasa','Change language');
  languageButton.setAttribute('aria-label',label);languageButton.title=label;
  languageButton.firstElementChild.className='flag '+lang;
  languageMenu.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.lang===lang)));
- $('#close').setAttribute('aria-label',lang==='en'?'Close':'Tutup');
- document.querySelector('.brand').setAttribute('aria-label',lang==='en'?'MacroMate, home':'MacroMate, beranda');
+ $('#close').setAttribute('aria-label',words('Tutup','Close'));
+ document.querySelector('.brand').setAttribute('aria-label',words('MacroMate, beranda','MacroMate, home'));
  applyTheme(currentTheme(),false);
  window.ReactNativeWebView?.postMessage(JSON.stringify({action:'language',language:lang}));
 }
@@ -264,7 +264,7 @@ function macroBars(t,used){
 }
 
 function attachCalendar(input,label,defaultDate){
- return window.flatpickr?.(input,{locale:lang==='en'?'default':'id',disableMobile:true,defaultDate,maxDate:today(),
+ return window.flatpickr?.(input,{locale:lang==='id'?'id':'default',disableMobile:true,defaultDate,maxDate:today(),
    dateFormat:'Y-m-d',altInput:true,altFormat:'j F Y',ariaDateFormat:'j F Y',animate:true,
    onReady:(_,__,instance)=>{
     instance.altInput.setAttribute('aria-label',label);
@@ -341,7 +341,7 @@ function streakBarHtml(g){
   const sel=d.date===day;
   return `<button type="button" class="cal-day-pill ${d.logged?'done':''} ${d.is_today?'today':''} ${sel?'selected':''}" data-jump-day="${esc(d.date)}" aria-pressed="${sel}" title="${esc(dateText(d.date))}"><span class="cal-wd">${esc(wd)}</span><strong class="cal-num">${num}</strong><i class="cal-ind" aria-hidden="true"></i></button>`;
  }).join('');
- const goals=(g.micro_goals||[]).map(m=>`<span class="goal-pill ${m.done?'done':''}">${m.done?'✓':'○'} ${esc(lang==='en'?m.label_en:m.label_id)}</span>`).join('');
+ const goals=(g.micro_goals||[]).map(m=>`<span class="goal-pill ${m.done?'done':''}">${m.done?'✓':'○'} ${esc(lang==='id'?m.label_id:m.label_en)}</span>`).join('');
  const isToday=day>=today();
  return `<section class="card cal-strip-card">
   <div class="cal-strip-head">

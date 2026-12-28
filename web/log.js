@@ -1,7 +1,7 @@
-import {tr,lang,locale} from './language.js?v=v4-1';
-import {$,esc,fmt,nutrientText,select,field,meals,sources,api,modal,close,notice,submit,cacheGet,cacheSet,cacheDel} from './core.js?v=v4-1';
-import {words,bindVoice,choiceNumber} from './voice.js?v=v4-1';
-import {photoPanel,updateSummary,loadSnapshot,bindTotalWeight} from './photo-summary.js?v=v4-1';
+import {tr,lang,locale} from './language.js?v=v4-2';
+import {$,esc,fmt,nutrientText,select,field,meals,sources,api,modal,close,notice,submit,cacheGet,cacheSet,cacheDel} from './core.js?v=v4-2';
+import {words,bindVoice,choiceNumber} from './voice.js?v=v4-2';
+import {photoPanel,updateSummary,loadSnapshot,bindTotalWeight} from './photo-summary.js?v=v4-2';
 const units={get butir(){return tr("Butir telur")},get g(){return tr("Gram")},get centong(){return tr("Centong")},get potong(){return tr("Potong")},get sdm(){return tr("Sendok makan")},get mangkuk(){return tr("Mangkuk")}};
 const approximate={butir:50,g:1,centong:100,potong:50,sdm:10,mangkuk:150};
 let editor;
@@ -461,9 +461,9 @@ $('#modal')?.addEventListener('close',stopBarcodeCam);
 function barcodeUI(){
  stopBarcodeCam();
  const canLive=Boolean(navigator.mediaDevices?.getUserMedia);
- $('#entry').innerHTML=`<p class="sub">${words('Pindai langsung dengan kamera atau ketik 8–14 digit barcode kemasan lokal & internasional (Open Food Facts Global + USDA).','Scan with your camera or type an 8–14 digit local or international barcode (Open Food Facts Global + USDA).')}</p>
- <div class="barcode-row"><input id="barcode-input" inputmode="numeric" maxlength="18" placeholder="8991002101234 / 0049000042566"><button class="btn" type="button" id="barcode-lookup">${words('Cari','Lookup')}</button></div>
- ${canLive?`<div class="actions" style="margin-top:8px"><button class="ghost" type="button" id="barcode-start">📷 ${words('Scan barcode dengan kamera','Scan barcode with camera')}</button></div>
+ $('#entry').innerHTML=`<p class="sub">${words('Pindai barcode atau QR URL kemasan (GS1 Digital Link) dari seluruh Asia & mancanegara — Open Food Facts Global + USDA.','Scan package barcodes or QR URLs (GS1 Digital Link) across all of Asia & worldwide — Open Food Facts Global + USDA.')}</p>
+ <div class="barcode-row"><input id="barcode-input" inputmode="text" maxlength="300" placeholder="8998009010101 / https://id.gs1.org/01/..."><button class="btn" type="button" id="barcode-lookup">${words('Cari','Lookup')}</button></div>
+ ${canLive?`<div class="actions" style="margin-top:8px"><button class="ghost" type="button" id="barcode-start">📷 ${words('Scan barcode / QR dengan kamera','Scan barcode / QR with camera')}</button></div>
  <div id="barcode-cam-wrap" class="barcode-cam-wrap" hidden><video id="barcode-video" playsinline muted autoplay></video><div class="barcode-guide"></div><button class="ghost" type="button" id="barcode-stop" style="margin-top:8px">${words('Hentikan kamera','Stop camera')}</button></div>`:''}
  <p class="fine" id="barcode-status" role="status"></p><p class="error" role="alert" id="barcode-err"></p><div id="barcode-res"></div>`;
 
@@ -474,7 +474,7 @@ function barcodeUI(){
   if(!code){err.textContent=words('Masukkan kode barcode terlebih dahulu.','Enter a barcode first.');return}
   $('#barcode-lookup').disabled=true;
   try{
-   const f=await api('/foods/barcode/'+encodeURIComponent(code));
+   const f=await api('/foods/barcode?code='+encodeURIComponent(code));
    box.innerHTML=`<div class="result"><div><strong>${esc(f.name)}</strong><small>${esc(sources[f.source]||f.source||'Open Food Facts')} · ${fmt(f.calories)} ${tr("kkal")} per 100 g</small><small class="nutrients">${esc(nutrientText(f))}</small></div><button class="btn" type="button" id="barcode-add">＋ ${tr("Tambah")}</button></div>`;
    $('#barcode-add').onclick=()=>{addFood(f);notice(words('Produk ditambahkan ke catatan.','Product added to log.'))};
   }catch(ex){
@@ -507,12 +507,12 @@ function barcodeUI(){
    return;
   }
   try{
-   const detector=new window.BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf']});
+   const detector=new window.BarcodeDetector({formats:['qr_code','data_matrix','ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf']});
    barcodeStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
    const video=$('#barcode-video');
    video.srcObject=barcodeStream;
    $('#barcode-cam-wrap').hidden=false;
-   st.textContent=words('Arahkan kamera ke garis barcode kemasan…','Point the camera at the package barcode…');
+   st.textContent=words('Arahkan kamera ke barcode atau QR URL kemasan…','Point the camera at the package barcode or QR URL…');
    barcodeTimer=setInterval(async()=>{
     if(!video.isConnected||video.readyState<2)return;
     try{
@@ -521,7 +521,7 @@ function barcodeUI(){
       const code=found[0].rawValue;
       stopBarcodeCam();
       $('#barcode-input').value=code;
-      st.textContent=words('Barcode terbaca: ','Barcode detected: ')+code;
+      st.textContent=words('Kode / QR terbaca: ','Code / QR detected: ')+code;
       lookup();
      }
     }catch{}

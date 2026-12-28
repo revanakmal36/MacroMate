@@ -75,7 +75,7 @@ user_dep = Depends(auth.current)
 
 def request_lang(request: Request, language: str | None = Query(None)) -> str:
     raw = (language or request.headers.get("x-macromate-lang") or request.headers.get("accept-language") or "id").strip().lower()
-    return "en" if raw.startswith("en") else "id"
+    return "id" if raw.startswith("id") else "en"
 
 
 lang_dep = Depends(request_lang)
@@ -439,11 +439,39 @@ def restore_food(fid: str, user=user_dep):
     return {"ok": True}
 
 
-@api.get("/foods/barcode/{code}")
-async def lookup_barcode(code: str, lang: str = lang_dep, user=user_dep):
-    clean = re.sub(r"\D", "", code)
-    if not 8 <= len(clean) <= 14:
-        raise HTTPException(422, "Kode barcode harus terdiri dari 8–14 digit angka.")
+async def _resolve_barcode_or_qr(raw_code: str, request: Request, lang: str):
+    preferred_lang = (request.headers.get("x-macromate-lang") or lang or "id").strip().lower()
+    clean, slug_query = barcodes.extract_barcode_from_raw(raw_code)
+    if not clean and slug_query:
+        parsed = await barcodes.search_official_off(slug_query, preferred_lang=preferred_lang)
+        if parsed:
+            clean_key = re.sub(r"[^a-z0-9]+", "-", slug_query.lower()).strip("-")[:32] or "qr"
+            fid = f"OFF-QR-{clean_key}"
+            row = dict(
+                id=fid,
+                name=parsed["name"],
+                source="openfoodfacts",
+                source_ref=slug_query[:80],
+                created_by_user_id=None,
+                calories=parsed["calories"],
+                carbs_g=parsed["carbs_g"],
+                protein_g=parsed["protein_g"],
+                fat_g=parsed["fat_g"],
+                fiber_g=parsed["fiber_g"],
+            )
+            with db(True) as c:
+                existing = catalog.find_existing_food(c, row["name"], nutrition=row)
+                if existing:
+                    return food_i18n.localize_food(existing, lang)
+                c.run(
+                    """INSERT INTO foods(id,name,source,source_ref,created_by_user_id,calories,carbs_g,protein_g,fat_g,fiber_g)
+                       VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING""",
+                    tuple(row.values()),
+                )
+                return food_i18n.localize_food(c.one("SELECT * FROM foods WHERE id=?", (fid,)) or row, lang)
+        raise HTTPException(404, "QR URL tidak berisi kode barcode (GTIN) atau produknya belum ditemukan di database global.")
+    if not clean or not 8 <= len(clean) <= 14:
+        raise HTTPException(422, "Masukkan 8–14 digit barcode atau URL QR produk (GS1 Digital Link / Open Food Facts).")
     variants = barcodes._barcode_variants(clean)
     with db() as c:
         for variant in variants:
@@ -453,7 +481,7 @@ async def lookup_barcode(code: str, lang: str = lang_dep, user=user_dep):
             )
             if cached:
                 return food_i18n.localize_food(cached, lang)
-    parsed = await barcodes.fetch_barcode_external(clean)
+    parsed = await barcodes.fetch_barcode_external(clean, preferred_lang=preferred_lang)
     if not parsed:
         raise HTTPException(404, "Produk barcode belum ada di database lokal maupun global. Kamu bisa menambahkannya ke katalog bersama.")
     src_name = parsed.get("source_override") or "openfoodfacts"
@@ -482,9 +510,20 @@ async def lookup_barcode(code: str, lang: str = lang_dep, user=user_dep):
         return food_i18n.localize_food(c.one("SELECT * FROM foods WHERE id=?", (fid,)) or row, lang)
 
 
+@api.get("/foods/barcode")
+async def lookup_barcode_query(request: Request, code: str = Query(..., max_length=512), lang: str = lang_dep, user=user_dep):
+    return await _resolve_barcode_or_qr(code, request, lang)
+
+
+@api.get("/foods/barcode/{code:path}")
+async def lookup_barcode(code: str, request: Request, lang: str = lang_dep, user=user_dep):
+    return await _resolve_barcode_or_qr(code, request, lang)
+
+
 @api.post("/foods/barcode", status_code=201)
 def register_barcode_food(body: BarcodeFoodCreate, user=user_dep):
-    clean = re.sub(r"\D", "", body.code)
+    extracted, _ = barcodes.extract_barcode_from_raw(body.code)
+    clean = extracted or re.sub(r"\D", "", body.code)
     if not 8 <= len(clean) <= 14:
         raise HTTPException(422, "Kode barcode harus terdiri dari 8–14 digit angka.")
     try:

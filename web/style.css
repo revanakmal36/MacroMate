@@ -878,3 +878,15 @@ nav a.active{box-shadow:inset 0 -2px var(--accent);color:var(--ink2)}
   0%{background:rgba(52,211,153,.24);border-radius:12px}
   100%{background:transparent}
 }
+/* === v4.2 Global Languages (zh, es, fr, ar, ja, ko) & RTL Support === */
+.flag.zh{background:radial-gradient(circle at 30% 35%,#ffde00 0 18%,transparent 19%),#de2910}
+.flag.es{background:linear-gradient(#aa151b 25%,#f1bf00 25% 75%,#aa151b 75%)}
+.flag.fr{background:linear-gradient(90deg,#002395 33.3%,#fff 33.3% 66.6%,#ed2939 66.6%)}
+.flag.ar{background:linear-gradient(#006c35 100%);position:relative}
+.flag.ar::after{content:'ع';position:absolute;inset:0;display:grid;place-items:center;color:#fff;font-size:13px;font-weight:700;line-height:1}
+.flag.ja{background:radial-gradient(circle at 50% 50%,#bc002d 0 34%,transparent 35%),#fff}
+.flag.ko{background:radial-gradient(circle at 50% 42%,#cd2e3a 0 26%,transparent 27%),radial-gradient(circle at 50% 58%,#0047a0 0 26%,transparent 27%),#fff}
+#language-options{max-height:70vh;overflow-y:auto;min-width:190px}
+[dir="rtl"] #language-options{right:auto;left:0}
+[dir="rtl"] .calai-pin{direction:rtl}
+[dir="rtl"] .meal-actions,[dir="rtl"] .rowline{flex-direction:row-reverse}

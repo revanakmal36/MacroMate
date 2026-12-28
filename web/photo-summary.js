@@ -1,6 +1,6 @@
-import {tr} from './language.js?v=v4-1';
-import {api,esc,fmt} from './core.js?v=v4-1';
-import {words} from './voice.js?v=v4-1';
+import {tr} from './language.js?v=v4-2';
+import {api,esc,fmt} from './core.js?v=v4-2';
+import {words} from './voice.js?v=v4-2';
 
 export function photoPanel(){
  return `<section class="scan-card calai-card" aria-label="${words('Pratinjau gizi foto','Photo nutrition preview')}">

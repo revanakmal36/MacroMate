@@ -1,9 +1,14 @@
-"""Built-in Indonesian packaged food/drink barcode catalog & global multi-source barcode lookup (Open Food Facts + USDA FDC)."""
+"""Built-in Pan-Asian packaged food/drink barcode catalog, QR URL / GS1 Digital Link parser,
+and global + all-Asia multi-source barcode lookup (Open Food Facts World/Regional + USDA FDC)."""
+import asyncio
+import re
+from urllib.parse import parse_qs, unquote, urlparse
 import httpx
 
-# Curated popular Indonesian packaged foods & beverages (nutrition per 100 g or 100 ml).
-# Checked first for 0 ms instant hit before querying global Open Food Facts & USDA FDC APIs.
+# Curated popular Indonesian & Pan-Asian packaged foods & beverages (nutrition per 100 g or 100 ml).
+# Checked first for 0 ms instant hit before querying global/regional Open Food Facts & USDA FDC APIs.
 LOCAL_BARCODES: dict[str, dict] = {
+    # === Indonesia (GS1 899 / 0896) ===
     # Dairy & Plant Milk
     "8998009010101": {"name": "Ultra Milk Full Cream", "calories": 60, "carbs_g": 4.8, "protein_g": 3.2, "fat_g": 3.2, "fiber_g": 0.0},
     "8998009010125": {"name": "Ultra Milk Cokelat", "calories": 76, "carbs_g": 11.2, "protein_g": 3.2, "fat_g": 2.4, "fiber_g": 0.4},
@@ -65,7 +70,70 @@ LOCAL_BARCODES: dict[str, dict] = {
     "7622300336738": {"name": "Oreo Biskuit Sandwich Vanilla", "calories": 474, "carbs_g": 71.1, "protein_g": 5.3, "fat_g": 18.4, "fiber_g": 2.6},
     "8993175535885": {"name": "Nabati Richeese Wafer Keju", "calories": 500, "carbs_g": 65.0, "protein_g": 5.0, "fat_g": 25.0, "fiber_g": 2.0},
     "8992760221011": {"name": "Tango Wafer Cokelat", "calories": 500, "carbs_g": 65.0, "protein_g": 5.0, "fat_g": 25.0, "fiber_g": 2.5},
+
+    # === East Asia: Japan (JAN 45/49), South Korea (880), China/Taiwan/HK (690-699, 471, 489) ===
+    "4901085614723": {"name": "Ito En Oi Ocha Unsweetened Green Tea", "calories": 0, "carbs_g": 0.0, "protein_g": 0.0, "fat_g": 0.0, "fiber_g": 0.0},
+    "4987035332510": {"name": "Otsuka Pocari Sweat (Japan)", "calories": 25, "carbs_g": 6.2, "protein_g": 0.0, "fat_g": 0.0, "fiber_g": 0.0},
+    "4901005510012": {"name": "Glico Pocky Chocolate", "calories": 500, "carbs_g": 67.5, "protein_g": 8.5, "fat_g": 21.8, "fiber_g": 2.5},
+    "4902105245705": {"name": "Nissin Cup Noodles Original (dry)", "calories": 452, "carbs_g": 57.1, "protein_g": 13.5, "fat_g": 18.7, "fiber_g": 3.1},
+    "4901340689213": {"name": "Calpis Water (Japan)", "calories": 43, "carbs_g": 11.0, "protein_g": 0.3, "fat_g": 0.0, "fiber_g": 0.0},
+    "8801043014830": {"name": "Nongshim Shin Ramyun (dry)", "calories": 425, "carbs_g": 68.3, "protein_g": 8.3, "fat_g": 13.3, "fiber_g": 3.3},
+    "8801073113428": {"name": "Samyang Buldak Hot Chicken Ramen (dry)", "calories": 379, "carbs_g": 60.7, "protein_g": 8.6, "fat_g": 11.4, "fiber_g": 2.9},
+    "8801104210010": {"name": "Binggrae Banana Flavored Milk", "calories": 87, "carbs_g": 13.0, "protein_g": 2.5, "fat_g": 2.8, "fiber_g": 0.0},
+    "8801117691202": {"name": "Orion Choco Pie Original", "calories": 438, "carbs_g": 64.1, "protein_g": 5.1, "fat_g": 17.9, "fiber_g": 1.3},
+    "4891028162018": {"name": "Vitasoy Original Soya Bean Milk", "calories": 54, "carbs_g": 6.8, "protein_g": 3.0, "fat_g": 1.6, "fiber_g": 0.5},
+    "6901028180405": {"name": "Wanglaoji Herbal Tea", "calories": 36, "carbs_g": 9.0, "protein_g": 0.0, "fat_g": 0.0, "fiber_g": 0.0},
+
+    # === South Asia: India (890) ===
+    "8901058851298": {"name": "Maggi 2-Minute Masala Noodles (dry)", "calories": 427, "carbs_g": 63.5, "protein_g": 8.0, "fat_g": 15.7, "fiber_g": 3.6},
+    "8901719110016": {"name": "Parle-G Original Gluco Biscuits", "calories": 451, "carbs_g": 78.2, "protein_g": 6.5, "fat_g": 12.5, "fiber_g": 2.0},
+    "8901262010016": {"name": "Amul Taaza Toned Milk", "calories": 58, "carbs_g": 4.7, "protein_g": 3.0, "fat_g": 3.0, "fiber_g": 0.0},
+
+    # === West Asia / Middle East (628 Saudi, 629 UAE, 869 Turkey) ===
+    "6281007001014": {"name": "Almarai Fresh Milk Full Fat", "calories": 60, "carbs_g": 4.7, "protein_g": 3.1, "fat_g": 3.0, "fiber_g": 0.0},
+    "8690504015505": {"name": "Ulker Chocolate Wafer (Cikolatali Gofret)", "calories": 530, "carbs_g": 58.0, "protein_g": 6.8, "fat_g": 29.5, "fiber_g": 3.2},
 }
+
+# GS1 prefix -> regional Open Food Facts subdomain (covers ALL of Asia + major global regions)
+_GS1_REGION_MAP: list[tuple[tuple[str, ...], str]] = [
+    # East Asia
+    (("45", "49"), "jp"),
+    (("880",), "kr"),
+    (("690", "691", "692", "693", "694", "695", "696", "697", "698", "699"), "cn"),
+    (("471",), "tw"),
+    (("489",), "hk"),
+    # South Asia
+    (("890",), "in"),
+    (("896",), "pk"),
+    (("479",), "lk"),
+    # Southeast Asia
+    (("899",), "id"),
+    (("885",), "th"),
+    (("888",), "sg"),
+    (("955",), "my"),
+    (("893",), "vn"),
+    (("480",), "ph"),
+    # West Asia / Middle East
+    (("628",), "sa"),
+    (("629",), "ae"),
+    (("868", "869"), "tr"),
+    (("729",), "il"),
+    (("625",), "jo"),
+    (("528",), "lb"),
+    (("626",), "ir"),
+    # Central Asia
+    (("487",), "kz"),
+    (("478",), "uz"),
+    # Americas, Europe, Oceania
+    (("00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13"), "us"),
+    (("30", "31", "32", "33", "34", "35", "36", "37"), "fr"),
+    (("40", "41", "42", "43", "44"), "de"),
+    (("50",), "uk"),
+    (("84",), "es"),
+    (("80", "81", "82", "83"), "it"),
+    (("93",), "au"),
+    (("789", "790"), "br"),
+]
 
 
 def _clamp(val, hi: float) -> float:
@@ -77,8 +145,77 @@ def _clamp(val, hi: float) -> float:
         return 0.0
 
 
+def extract_barcode_from_raw(raw: str) -> tuple[str | None, str | None]:
+    """Parse plain barcode digits, GS1-128 / DataMatrix strings, or QR Code URLs (GS1 Digital Link,
+    Open Food Facts URLs, or general international product URLs).
+
+    Returns (clean_gtin_8_to_14_digits, fallback_search_query_from_url_slug).
+    """
+    text = unquote((raw or "").strip())
+    if not text:
+        return None, None
+
+    # 1. Plain digits (with optional spaces/dashes)
+    digits_only = re.sub(r"[\s\-]", "", text)
+    if re.fullmatch(r"\d{8,14}", digits_only):
+        return digits_only, None
+
+    # 2. GS1-128 / DataMatrix AI (01) format e.g. (01)04902201234567 or ]d20104902201234567
+    m_ai = re.search(r"(?:\(01\)|\]d201|\x1d01|^01)(\d{14})", text)
+    if m_ai:
+        gtin14 = m_ai.group(1)
+        return (gtin14[1:] if gtin14.startswith("0") else gtin14), None
+
+    # 3. URL-based QR code (GS1 Digital Link, Open Food Facts, brand product QR)
+    if re.match(r"^https?://", text, re.IGNORECASE) or "/" in text:
+        parsed = urlparse(text if re.match(r"^https?://", text, re.IGNORECASE) else "https://" + text)
+        path = parsed.path or ""
+        qs = parse_qs(parsed.query or "")
+
+        # 3a. GS1 Digital Link path: /01/<gtin> or /gtin/<gtin> or /product/<gtin>
+        m_gs1 = re.search(r"/(?:01|gtin|ean|upc|jan|barcode|product|products|p|item)/(\d{8,14})(?:/|$|\?)", path, re.IGNORECASE)
+        if m_gs1:
+            code = m_gs1.group(1)
+            return (code[1:] if len(code) == 14 and code.startswith("0") else code), None
+
+        # 3b. Query params: ?01=... / ?gtin=... / ?ean=... / ?barcode=... / ?code=... / ?jan=...
+        for key in ("01", "gtin", "ean", "upc", "jan", "barcode", "code", "sku", "id"):
+            vals = qs.get(key) or qs.get(key.upper())
+            if vals:
+                cand = re.sub(r"\D", "", vals[0])
+                if 8 <= len(cand) <= 14:
+                    return (cand[1:] if len(cand) == 14 and cand.startswith("0") else cand), None
+
+        # 3c. Any standalone 8-14 digit token in path segments (common in JP/KR/CN/EU product QR URLs)
+        for seg in reversed([s for s in path.split("/") if s]):
+            m_seg = re.search(r"(?<!\d)(\d{8,14})(?!\d)", seg)
+            if m_seg:
+                cand = m_seg.group(1)
+                return (cand[1:] if len(cand) == 14 and cand.startswith("0") else cand), None
+
+        # 3d. Fallback: extract clean product keywords from URL slug (safe, no outbound fetch to arbitrary URL)
+        slug_parts = []
+        for seg in path.split("/"):
+            clean_seg = re.sub(r"\.(html?|php|aspx?)$", "", seg, flags=re.IGNORECASE)
+            if clean_seg and clean_seg.lower() not in {"product", "products", "item", "items", "p", "en", "id", "ja", "ko", "zh", "qr", "info", "food", "drink"}:
+                words_in_seg = re.sub(r"[-_]+", " ", clean_seg).strip()
+                if len(words_in_seg) >= 3 and not words_in_seg.isdigit():
+                    slug_parts.append(words_in_seg)
+        if slug_parts:
+            return None, slug_parts[-1][:80]
+        return None, None
+
+    # 4. Fallback: extract any 8-14 digit number embedded in arbitrary text
+    m_any = re.search(r"(?<!\d)(\d{8,14})(?!\d)", text)
+    if m_any:
+        cand = m_any.group(1)
+        return (cand[1:] if len(cand) == 14 and cand.startswith("0") else cand), None
+
+    return None, None
+
+
 def _barcode_variants(clean_code: str) -> list[str]:
-    """Generate global UPC-A / EAN-13 equivalent variants so US, EU, JP, KR, and ID barcodes all hit."""
+    """Generate global UPC-A / EAN-13 / JAN-13 / GTIN-14 equivalent variants so Asian, US, and EU codes all hit."""
     variants = [clean_code]
     if len(clean_code) == 12:
         variants.append("0" + clean_code)
@@ -86,10 +223,23 @@ def _barcode_variants(clean_code: str) -> list[str]:
         variants.append(clean_code[1:])
     elif len(clean_code) == 14 and clean_code.startswith("0"):
         variants.append(clean_code[1:])
+        if clean_code.startswith("00"):
+            variants.append(clean_code[2:])
     return list(dict.fromkeys(variants))
 
 
-def _parse_off_product(prod: dict, code: str) -> dict | None:
+def _regional_subdomain(code: str) -> str | None:
+    norm = code[1:] if len(code) == 14 and code.startswith("0") else code
+    if len(norm) == 12:
+        norm = "0" + norm
+    for prefixes, sub in _GS1_REGION_MAP:
+        for p in prefixes:
+            if norm.startswith(p):
+                return sub
+    return None
+
+
+def _parse_off_product(prod: dict, code: str, preferred_lang: str = "id") -> dict | None:
     nut = prod.get("nutriments") or {}
     kcal = nut.get("energy-kcal_100g")
     if kcal is None and nut.get("energy-kj_100g") is not None:
@@ -105,10 +255,19 @@ def _parse_off_product(prod: dict, code: str) -> dict | None:
             kcal = round(4.0 * c_val + 4.0 * p_val + 9.0 * f_val, 1)
         else:
             return None
+
+    lang_key = f"product_name_{(preferred_lang or 'en').split('-')[0].lower()}"
     name_raw = (
-        prod.get("product_name_id")
+        prod.get(lang_key)
         or prod.get("product_name_en")
         or prod.get("product_name")
+        or prod.get("product_name_id")
+        or prod.get("product_name_ja")
+        or prod.get("product_name_ko")
+        or prod.get("product_name_zh")
+        or prod.get("product_name_ar")
+        or prod.get("product_name_fr")
+        or prod.get("product_name_es")
         or ""
     ).strip()
     if not name_raw:
@@ -158,63 +317,76 @@ def _parse_usda_branded(food: dict) -> dict | None:
     }
 
 
-async def fetch_barcode_external(clean_code: str) -> dict | None:
-    """Global barcode lookup: local ID cache -> multi-region Open Food Facts (World/ID/US/UK) -> USDA FDC Branded."""
+async def _query_off_endpoint(client: httpx.AsyncClient, url: str, params: dict, headers: dict, code: str, preferred_lang: str) -> dict | None:
+    try:
+        res = await client.get(url, params=params, headers=headers)
+        if res.status_code == 404 or not res.is_success:
+            return None
+        payload = res.json()
+        if payload.get("status") == 1 and payload.get("product"):
+            return _parse_off_product(payload["product"], code, preferred_lang)
+    except (httpx.HTTPError, ValueError):
+        return None
+    return None
+
+
+async def _query_usda_barcode(client: httpx.AsyncClient, code: str, headers: dict) -> dict | None:
+    try:
+        res = await client.get(
+            "https://api.nal.usda.gov/fdc/v1/foods/search",
+            params={"query": code, "dataType": "Branded", "pageSize": 1, "api_key": "DEMO_KEY"},
+            headers=headers,
+        )
+        if res.is_success:
+            foods = res.json().get("foods") or []
+            if foods:
+                parsed = _parse_usda_branded(foods[0])
+                if parsed:
+                    parsed["source_override"] = "usda"
+                    return parsed
+    except (httpx.HTTPError, ValueError):
+        return None
+    return None
+
+
+async def fetch_barcode_external(clean_code: str, preferred_lang: str = "id") -> dict | None:
+    """Global + All-Asia barcode lookup: local Pan-Asian cache -> concurrent World/Regional Open Food Facts -> USDA FDC Branded."""
     variants = _barcode_variants(clean_code)
     for code in variants:
         if code in LOCAL_BARCODES:
             return dict(LOCAL_BARCODES[code])
 
-    headers = {"User-Agent": "MacroMate/3.7 (global-nutrition-journal)"}
-    params = {"fields": "product_name,product_name_id,product_name_en,brands,nutriments"}
+    headers = {"User-Agent": "MacroMate/4.2 (global-asian-nutrition-journal)"}
+    fields = "product_name,product_name_id,product_name_en,product_name_zh,product_name_ja,product_name_ko,product_name_es,product_name_fr,product_name_ar,brands,nutriments"
+    params = {"fields": fields}
 
-    async with httpx.AsyncClient(timeout=httpx.Timeout(9, connect=3.5)) as client:
-        for code in variants:
-            endpoints = [
-                f"https://world.openfoodfacts.org/api/v2/product/{code}.json",
-                f"https://id.openfoodfacts.org/api/v0/product/{code}.json",
-                f"https://us.openfoodfacts.org/api/v2/product/{code}.json",
-                f"https://world.openfoodfacts.net/api/v2/product/{code}.json",
-            ]
-            for url in endpoints:
-                try:
-                    res = await client.get(url, params=params, headers=headers)
-                    if res.status_code == 404 or not res.is_success:
-                        continue
-                    payload = res.json()
-                    if payload.get("status") == 1 and payload.get("product"):
-                        parsed = _parse_off_product(payload["product"], code)
-                        if parsed:
-                            return parsed
-                except (httpx.HTTPError, ValueError):
-                    continue
+    primary = variants[0]
+    reg = _regional_subdomain(primary)
+    endpoints = [f"https://world.openfoodfacts.org/api/v2/product/{primary}.json"]
+    if reg:
+        endpoints.append(f"https://{reg}.openfoodfacts.org/api/v2/product/{primary}.json")
+    if len(variants) > 1:
+        endpoints.append(f"https://world.openfoodfacts.org/api/v2/product/{variants[1]}.json")
 
-        # Global fallback: USDA FoodData Central Branded Foods (for US/international UPCs)
-        for code in variants:
-            try:
-                res = await client.get(
-                    "https://api.nal.usda.gov/fdc/v1/foods/search",
-                    params={"query": code, "dataType": "Branded", "pageSize": 1, "api_key": "DEMO_KEY"},
-                    headers=headers,
-                )
-                if res.is_success:
-                    foods = (res.json().get("foods") or [])
-                    if foods:
-                        parsed = _parse_usda_branded(foods[0])
-                        if parsed:
-                            parsed["source_override"] = "usda"
-                            return parsed
-            except (httpx.HTTPError, ValueError):
-                continue
+    async with httpx.AsyncClient(timeout=httpx.Timeout(6.5, connect=2.5)) as client:
+        tasks = [
+            _query_off_endpoint(client, url, params, headers, primary, preferred_lang)
+            for url in endpoints
+        ]
+        tasks.append(_query_usda_barcode(client, primary, headers))
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+        for item in results:
+            if isinstance(item, dict) and item:
+                return item
     return None
 
 
-async def search_official_off(query: str) -> dict | None:
-    """Fast lookup on Open Food Facts Global for verifying nutrition of scanned foods not in TKPI/USDA."""
+async def search_official_off(query: str, preferred_lang: str = "id") -> dict | None:
+    """Fast lookup on Open Food Facts Global for verifying nutrition of scanned foods or product QR slugs."""
     term = (query or "").strip()
     if len(term) < 3:
         return None
-    headers = {"User-Agent": "MacroMate/3.7 (global-nutrition-journal)"}
+    headers = {"User-Agent": "MacroMate/4.2 (global-asian-nutrition-journal)"}
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(2.5, connect=1.2)) as client:
             res = await client.get(
@@ -225,14 +397,14 @@ async def search_official_off(query: str) -> dict | None:
                     "action": "process",
                     "json": 1,
                     "page_size": 3,
-                    "fields": "product_name,product_name_id,product_name_en,brands,nutriments",
+                    "fields": "product_name,product_name_id,product_name_en,product_name_zh,product_name_ja,product_name_ko,product_name_es,product_name_fr,product_name_ar,brands,nutriments",
                 },
                 headers=headers,
             )
             if not res.is_success:
                 return None
             for prod in res.json().get("products") or []:
-                parsed = _parse_off_product(prod, "")
+                parsed = _parse_off_product(prod, "", preferred_lang)
                 if parsed and parsed["calories"] > 0:
                     return parsed
     except (httpx.HTTPError, ValueError):

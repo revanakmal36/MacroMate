@@ -1,6 +1,6 @@
-import {lang} from './language.js?v=v4-1';
-import {api} from './core.js?v=v4-1';
-export const words=(id,en)=>lang==='en'?en:id;
+import {lang,words} from './language.js?v=v4-2';
+import {api} from './core.js?v=v4-2';
+export {words};
 const numberWords=['satu|one|first|pertama','dua|two|second|kedua','tiga|three|third|ketiga','empat|four|fourth|keempat','lima|five|fifth|kelima','enam|six|sixth|keenam','tujuh|seven|seventh|ketujuh','delapan|eight|eighth|kedelapan'];
 export function choiceNumber(value){
  const text=value.toLowerCase().trim().replace(/[.!?]+$/,'');

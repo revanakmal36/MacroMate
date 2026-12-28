@@ -1,9 +1,8 @@
-import {lang,locale} from './language.js?v=v4-1';
-import {esc,notice} from './core.js?v=v4-1';
+import {lang,locale,words} from './language.js?v=v4-2';
+import {esc,notice} from './core.js?v=v4-2';
 
 const STATE_KEY='mm-fasting-state';
 const HIST_KEY='mm-fasting-history';
-const words=(id,en)=>lang==='en'?en:id;
 
 const MODES={
  '16:8':{hours:16,label_id:'IF 16:8',label_en:'IF 16:8',desc_id:'16 jam puasa · 8 jam makan',desc_en:'16h fast · 8h eating window'},

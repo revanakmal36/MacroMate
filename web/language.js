@@ -1,5 +1,18 @@
-export let lang=localStorage.getItem('macromate-language')==='en'?'en':'id';
-export let locale=lang==='en'?'en-US':'id-ID';
+export const LANG_META={
+ id:{name:'Bahasa Indonesia',locale:'id-ID',rtl:false},
+ en:{name:'English',locale:'en-US',rtl:false},
+ zh:{name:'中文',locale:'zh-CN',rtl:false},
+ es:{name:'Español',locale:'es-ES',rtl:false},
+ fr:{name:'Français',locale:'fr-FR',rtl:false},
+ ar:{name:'العربية',locale:'ar-SA',rtl:true},
+ ja:{name:'日本語',locale:'ja-JP',rtl:false},
+ ko:{name:'한국어',locale:'ko-KR',rtl:false}
+};
+const savedLang=localStorage.getItem('macromate-language')||'id';
+export let lang=Object.hasOwn(LANG_META,savedLang)?savedLang:'id';
+export let locale=LANG_META[lang].locale;
+export const isRtl=()=>Boolean(LANG_META[lang]?.rtl);
+
 const translations={
  "Identifikasi makanan dan estimasi porsi menggunakan foto": "Food identification and portion estimation using photographs",
  "Foto membantu mengenali bahan dan memperkirakan porsi. Timbangan dan label produk dapat membantu mengoreksi hasil, terutama untuk bahan tersembunyi seperti minyak.": "Photos help identify ingredients and estimate portions. Scales and product labels can help correct the result, especially for hidden ingredients such as oil.",
@@ -169,45 +182,12 @@ const translations={
  "Permintaan gagal.": "Request failed.",
  "Respons server gagal dibaca (HTTP": "Could not read the server response (HTTP",
  "Coba kembali.": "Try again.",
- "Persamaan estimasi energi istirahat": "Resting energy estimation equation",
- "Evaluasi persamaan metabolisme istirahat": "Evaluation of resting metabolic rate equations",
- "Rentang distribusi makronutrien": "Acceptable macronutrient distribution ranges",
- "Nutrisi untuk individu aktif": "Nutrition for active adults",
- "Nutrisi dan performa olahraga": "Nutrition and athletic performance",
- "Pembanding historis Harris–Benedict": "Historical comparison with Harris–Benedict",
- "Pengeluaran energi sepanjang usia": "Energy expenditure across the lifespan",
- "Aktif · protein 1,8 g/kg dan lemak 25%": "Active · protein 1.8 g/kg and fat 25%",
- "AMDR · karbohidrat 50%, protein 20%, lemak 30%": "AMDR · carbs 50%, protein 20%, fat 30%",
  "Email atau kata sandi salah.": "Incorrect email or password.",
  "Email sudah terdaftar.": "This email is already registered.",
  "Tanggal pencatatan belum tiba.": "You cannot log a future date.",
  "Sesi tidak berlaku. Silakan masuk kembali.": "Your session is no longer valid. Sign in again.",
  "Sesi tidak berlaku.": "Invalid session.",
  "Sesi telah berakhir.": "Your session has expired.",
- "Aplikasi ini menghitung target untuk dewasa sehat usia 18–60 tahun.": "This app calculates targets for healthy adults aged 18–60.",
- "Target otomatis tersedia untuk dewasa usia 18–60 tahun.": "Automatic targets are available for adults aged 18–60.",
- "Profil ini memerlukan penilaian individual sebelum menetapkan target energi.": "This profile needs an individual assessment before setting an energy target.",
- "Distribusi makro tidak dapat dihitung untuk kombinasi ini.": "Macro targets cannot be calculated for this combination.",
- "Entri USDA tidak ditemukan.": "USDA entry not found.",
- "Catatan tidak ditemukan.": "Entry not found.",
- "Makanan tidak tersedia.": "Food unavailable.",
- "Cocokkan bahan dengan katalog sebelum menyimpan.": "Match the ingredient to the catalog before saving.",
- "Pilih makanan dari katalog atau draf ini.": "Choose a food from the catalog or this draft.",
- "Pemindaian foto belum diaktifkan pada hosting ini.": "Photo scanning is disabled on this server.",
- "Setujui pengiriman foto ke Groq untuk pemindaian ini.": "Consent to send the photo to Groq for this scan.",
- "Ukuran foto maksimal 2 MB.": "Photos must be at most 2 MB.",
- "Kuota pemindaian harian sudah tercapai.": "Daily scan limit reached.",
- "Gunakan JPEG, WebP atau PNG dengan sisi terpanjang 800 piksel.": "Use a JPEG, WebP or PNG with a maximum edge of 800 pixels.",
- "Kuota penyedia foto tercapai. Coba lagi nanti atau catat manual.": "Photo service limit reached. Try later or log manually.",
- "Layanan foto belum tersedia. Silakan catat manual.": "Photo service unavailable. Log the meal manually.",
- "Format respons layanan foto tidak valid.": "Invalid photo service response.",
- "Model foto belum siap. Jalankan Ollama dan unduh model, atau catat manual.": "Photo model unavailable. Start Ollama and download the model, or log manually.",
- "Format respons Ollama tidak valid.": "Invalid Ollama response.",
- "Model mengembalikan format yang tidak valid. Coba lagi atau catat manual.": "Invalid model response. Try again or log manually.",
- "Makanan tidak terdeteksi. Coba foto yang lebih jelas atau catat manual.": "No food detected. Try a clearer photo or log manually.",
- "Izin kamera diperlukan untuk mengambil foto.": "Camera permission is required to take a photo.",
- "Foto gagal dibaca. Coba lagi atau pilih gambar lain.": "Unable to read the photo. Try again or choose another image.",
- "Misalnya nasi, kangkung, brokoli, atau telur": "E.g., rice, spinach, broccoli, or eggs",
  "Katalog bersama": "Shared catalog",
  "Layanan foto Gemini sedang sibuk. Coba lagi beberapa detik lagi atau catat manual.": "Gemini photo service is busy. Please try again in a few seconds or log manually.",
  "Koneksi ke Gemini melebihi batas waktu. Coba lagi atau gunakan foto yang lebih kecil.": "Connection to Gemini timed out. Try again or use a smaller photo.",
@@ -217,11 +197,184 @@ const translations={
  "Produk barcode belum ada di database. Kamu bisa menambahkannya ke katalog bersama.": "Barcode product not found yet. You can add it to the shared catalog.",
  "Makanan tidak ditemukan di katalog.": "Food not found in catalog."
 };
-export const tr=value=>lang==='en'?(Object.hasOwn(translations,value)?translations[value]:value):value;
+
+const packs={
+ zh:{
+  "Jurnal":"日志","Profil":"个人资料","Dasar ilmiah":"科学依据","Olahraga":"运动","Tanya Gizi":"营养助手","Pengingat":"提醒",
+  "Masuk":"登录","Buat akun":"注册账号","Keluar":"退出登录","Kata sandi":"密码","Minimal 8 karakter":"至少 8 个字符",
+  "Tanggal lahir":"出生日期","Jenis kelamin":"性别","Laki-laki":"男","Perempuan":"女",
+  "Sudah punya akun?":"已有账号？","Baru di MacroMate?":"新用户？","Jurnal pribadi":"个人饮食日志",
+  "Mulai jurnal <em>gizimu.</em>":"开启你的<em>营养日志。</em>","Kembali ke <em>jurnalmu.</em>":"欢迎回到<em>你的日志。</em>",
+  "Isi piring,<br><em>hari demi hari.</em>":"记录每一餐，<br><em>日复一日。</em>",
+  "Catatan makan harian":"每日饮食记录","Energi & makronutrien":"热量与宏量营养素",
+  "Jurnal <em>harian.</em>":"每日<em>日志。</em>","Catat makan":"记录饮食","Catatan makan":"饮食记录","Energi tercatat":"已摄入热量",
+  "Dikonsumsi":"已摄入","Target harian":"每日目标","kkal":"千卡","tersisa":"剩余","di atas target":"超出目标","dari":"共",
+  "Karbohidrat":"碳水","Lemak":"脂肪","Serat":"膳食纤维","Protein":"蛋白质","Makronutrien":"宏量营养素",
+  "Sarapan":"早餐","Makan siang":"午餐","Makan malam":"晚餐","Camilan":"加餐",
+  "Lihat":"查看","Catat":"记录","Hapus":"删除","Tambah":"添加","Kembali":"返回","Simpan catatan":"保存记录","Kemarin":"昨日",
+  "Belum ada makanan":"尚未记录食物","Tujuh hari":"近七天","Hidrasi harian":"每日饮水","Air minum":"饮水量",
+  "Skor Gizi & Insight Mingguan":"营养评分与每周洞察","Timer Puasa":"断食计时器","Berat Badan":"体重",
+  "Cari":"搜索","Kombo":"套餐","Barcode / QR":"条码 / 二维码","Foto":"拍照",
+  "Pindai foto":"扫描照片","Pindai ulang foto":"重新扫描","Buka kamera":"打开相机","Pilih dari galeri":"从相册选择",
+  "Pilih atau ambil foto":"选择或拍摄照片","Pilih foto — langsung pindai otomatis":"选择照片 — 自动识别分析",
+  "Menganalisis foto…":"正在分析照片…","Periksa hasil foto":"核对识别结果","Waktu makan":"餐次","Isi catatan":"餐食明细",
+  "Cari makanan":"搜索食物","Cari bahan atau masakan":"搜索食材或菜品","Makanan pribadi":"我的食物","Ganti bahan":"更换食材",
+  "Scan barcode / QR dengan kamera":"用相机扫描条码 / 二维码","Hentikan kamera":"停止相机",
+  "Mulai puasa":"开始断食","Akhiri puasa":"结束断食","Catat berat":"记录体重","Ganti bahasa":"切换语言","Tutup":"关闭",
+  "Catat ulang":"再次记录","Favorit":"收藏","Coba lagi":"重试","Simpan dan hitung target":"保存并计算目标",
+  "Target harian sudah diperbarui.":"每日目标已更新。","Catatan makan tersimpan.":"饮食记录已保存。"
+ },
+ es:{
+  "Jurnal":"Diario","Profil":"Perfil","Dasar ilmiah":"Base científica","Olahraga":"Ejercicio","Tanya Gizi":"Asistente","Pengingat":"Recordatorios",
+  "Masuk":"Iniciar sesión","Buat akun":"Crear cuenta","Keluar":"Cerrar sesión","Kata sandi":"Contraseña","Minimal 8 karakter":"Mínimo 8 caracteres",
+  "Tanggal lahir":"Fecha de nacimiento","Jenis kelamin":"Género","Laki-laki":"Hombre","Perempuan":"Mujer",
+  "Sudah punya akun?":"¿Ya tienes cuenta?","Baru di MacroMate?":"¿Nuevo en MacroMate?","Jurnal pribadi":"Diario personal",
+  "Mulai jurnal <em>gizimu.</em>":"Comienza tu <em>diario nutricional.</em>","Kembali ke <em>jurnalmu.</em>":"Bienvenido a <em>tu diario.</em>",
+  "Isi piring,<br><em>hari demi hari.</em>":"En tu plato,<br><em>día tras día.</em>",
+  "Catatan makan harian":"Registro diario de comidas","Energi & makronutrien":"Energía y macronutrientes",
+  "Jurnal <em>harian.</em>":"Diario <em>diario.</em>","Catat makan":"Registrar comida","Catatan makan":"Registro de comidas","Energi tercatat":"Energía registrada",
+  "Dikonsumsi":"Consumido","Target harian":"Meta diaria","kkal":"kcal","tersisa":"restantes","di atas target":"sobre la meta","dari":"de",
+  "Karbohidrat":"Carbohidratos","Lemak":"Grasas","Serat":"Fibra","Protein":"Proteína","Makronutrien":"Macronutrientes",
+  "Sarapan":"Desayuno","Makan siang":"Almuerzo","Makan malam":"Cena","Camilan":"Merienda",
+  "Lihat":"Ver","Catat":"Registrar","Hapus":"Eliminar","Tambah":"Añadir","Kembali":"Volver","Simpan catatan":"Guardar registro","Kemarin":"Ayer",
+  "Belum ada makanan":"Sin alimentos","Tujuh hari":"Últimos 7 días","Hidrasi harian":"Hidratación diaria","Air minum":"Agua",
+  "Skor Gizi & Insight Mingguan":"Puntuación nutricional semanal","Timer Puasa":"Temporizador de ayuno","Berat Badan":"Peso",
+  "Cari":"Buscar","Kombo":"Combos","Barcode / QR":"Código / QR","Foto":"Foto",
+  "Pindai foto":"Escanear foto","Pindai ulang foto":"Reescanear","Buka kamera":"Abrir cámara","Pilih dari galeri":"Elegir de galería",
+  "Pilih atau ambil foto":"Elegir o tomar foto","Pilih foto — langsung pindai otomatis":"Elige una foto — escaneo automático",
+  "Menganalisis foto…":"Analizando foto…","Periksa hasil foto":"Revisar resultado","Waktu makan":"Comida","Isi catatan":"Elementos",
+  "Cari makanan":"Buscar alimentos","Cari bahan atau masakan":"Buscar ingredientes o platos","Makanan pribadi":"Mis alimentos","Ganti bahan":"Cambiar alimento",
+  "Scan barcode / QR dengan kamera":"Escanear código de barras o QR","Hentikan kamera":"Detener cámara",
+  "Mulai puasa":"Iniciar ayuno","Akhiri puasa":"Finalizar ayuno","Catat berat":"Registrar peso","Ganti bahasa":"Cambiar idioma","Tutup":"Cerrar",
+  "Catat ulang":"Registrar de nuevo","Favorit":"Favorito","Coba lagi":"Reintentar","Simpan dan hitung target":"Guardar y calcular metas",
+  "Target harian sudah diperbarui.":"Metas diarias actualizadas.","Catatan makan tersimpan.":"Comida guardada."
+ },
+ fr:{
+  "Jurnal":"Journal","Profil":"Profil","Dasar ilmiah":"Base scientifique","Olahraga":"Sport","Tanya Gizi":"Assistant","Pengingat":"Rappels",
+  "Masuk":"Connexion","Buat akun":"Créer un compte","Keluar":"Déconnexion","Kata sandi":"Mot de passe","Minimal 8 karakter":"Au moins 8 caractères",
+  "Tanggal lahir":"Date de naissance","Jenis kelamin":"Genre","Laki-laki":"Homme","Perempuan":"Femme",
+  "Sudah punya akun?":"Déjà un compte ?","Baru di MacroMate?":"Nouveau sur MacroMate ?","Jurnal pribadi":"Journal personnel",
+  "Mulai jurnal <em>gizimu.</em>":"Démarrez votre <em>journal nutritionnel.</em>","Kembali ke <em>jurnalmu.</em>":"Bon retour dans <em>votre journal.</em>",
+  "Isi piring,<br><em>hari demi hari.</em>":"Dans votre assiette,<br><em>jour après jour.</em>",
+  "Catatan makan harian":"Journal des repas","Energi & makronutrien":"Énergie et macronutriments",
+  "Jurnal <em>harian.</em>":"Journal <em>quotidien.</em>","Catat makan":"Ajouter un repas","Catatan makan":"Repas du jour","Energi tercatat":"Énergie enregistrée",
+  "Dikonsumsi":"Consommé","Target harian":"Objectif quotidien","kkal":"kcal","tersisa":"restantes","di atas target":"au-dessus","dari":"sur",
+  "Karbohidrat":"Glucides","Lemak":"Lipides","Serat":"Fibres","Protein":"Protéines","Makronutrien":"Macronutriments",
+  "Sarapan":"Petit-déjeuner","Makan siang":"Déjeuner","Makan malam":"Dîner","Camilan":"Collation",
+  "Lihat":"Voir","Catat":"Noter","Hapus":"Supprimer","Tambah":"Ajouter","Kembali":"Retour","Simpan catatan":"Enregistrer","Kemarin":"Hier",
+  "Belum ada makanan":"Aucun aliment","Tujuh hari":"7 derniers jours","Hidrasi harian":"Hydratation","Air minum":"Eau",
+  "Skor Gizi & Insight Mingguan":"Score nutritionnel hebdomadaire","Timer Puasa":"Minuteur de jeûne","Berat Badan":"Poids",
+  "Cari":"Rechercher","Kombo":"Menus","Barcode / QR":"Code / QR","Foto":"Photo",
+  "Pindai foto":"Analyser la photo","Pindai ulang foto":"Réanalyser","Buka kamera":"Ouvrir la caméra","Pilih dari galeri":"Choisir dans la galerie",
+  "Pilih atau ambil foto":"Choisir ou prendre une photo","Pilih foto — langsung pindai otomatis":"Choisissez une photo — analyse auto",
+  "Menganalisis foto…":"Analyse de la photo…","Periksa hasil foto":"Vérifier les résultats","Waktu makan":"Repas","Isi catatan":"Aliments",
+  "Cari makanan":"Rechercher un aliment","Cari bahan atau masakan":"Rechercher ingrédients ou plats","Makanan pribadi":"Mes aliments","Ganti bahan":"Remplacer",
+  "Scan barcode / QR dengan kamera":"Scanner un code-barres ou QR","Hentikan kamera":"Arrêter la caméra",
+  "Mulai puasa":"Démarrer le jeûne","Akhiri puasa":"Terminer le jeûne","Catat berat":"Noter le poids","Ganti bahasa":"Changer de langue","Tutup":"Fermer",
+  "Catat ulang":"Enregistrer à nouveau","Favorit":"Favori","Coba lagi":"Réessayer","Simpan dan hitung target":"Enregistrer et calculer",
+  "Target harian sudah diperbarui.":"Objectifs quotidiens mis à jour.","Catatan makan tersimpan.":"Repas enregistré."
+ },
+ ar:{
+  "Jurnal":"اليوميات","Profil":"الملف الشخصي","Dasar ilmiah":"الأساس العلمي","Olahraga":"التمارين","Tanya Gizi":"مستشار التغذية","Pengingat":"التذكيرات",
+  "Masuk":"تسجيل الدخول","Buat akun":"إنشاء حساب","Keluar":"تسجيل الخروج","Kata sandi":"كلمة المرور","Minimal 8 karakter":"8 أحرف على الأقل",
+  "Tanggal lahir":"تاريخ الميلاد","Jenis kelamin":"الجنس","Laki-laki":"ذكر","Perempuan":"أنثى",
+  "Sudah punya akun?":"لديك حساب بالفعل؟","Baru di MacroMate?":"جديد في MacroMate؟","Jurnal pribadi":"مفكرة غذائية شخصية",
+  "Mulai jurnal <em>gizimu.</em>":"ابدأ <em>مذكرتك الغذائية.</em>","Kembali ke <em>jurnalmu.</em>":"مرحبًا بعودتك إلى <em>مذكرتك.</em>",
+  "Isi piring,<br><em>hari demi hari.</em>":"على طبقك،<br><em>يومًا بعد يوم.</em>",
+  "Catatan makan harian":"سجل الوجبات اليومي","Energi & makronutrien":"السعرات والعناصر الغذائية",
+  "Jurnal <em>harian.</em>":"السجل <em>اليومي.</em>","Catat makan":"تسجيل وجبة","Catatan makan":"سجل الوجبات","Energi tercatat":"السعرات المسجلة",
+  "Dikonsumsi":"المستهلك","Target harian":"الهدف اليومي","kkal":"سعرة","tersisa":"متبقي","di atas target":"فوق الهدف","dari":"من",
+  "Karbohidrat":"كربوهيدرات","Lemak":"دهون","Serat":"ألياف","Protein":"بروتين","Makronutrien":"العناصر الكبرى",
+  "Sarapan":"الإفطار","Makan siang":"الغداء","Makan malam":"العشاء","Camilan":"وجبة خفيفة",
+  "Lihat":"عرض","Catat":"سجّل","Hapus":"حذف","Tambah":"إضافة","Kembali":"رجوع","Simpan catatan":"حفظ الوجبة","Kemarin":"الأمس",
+  "Belum ada makanan":"لا توجد أطعمة","Tujuh hari":"آخر 7 أيام","Hidrasi harian":"شرب الماء اليومي","Air minum":"الماء",
+  "Skor Gizi & Insight Mingguan":"تقييم التغذية الأسبوعي","Timer Puasa":"مؤقت الصيام","Berat Badan":"الوزن",
+  "Cari":"بحث","Kombo":"وجبات جاهزة","Barcode / QR":"باركود / QR","Foto":"صورة",
+  "Pindai foto":"مسح الصورة","Pindai ulang foto":"إعادة المسح","Buka kamera":"فتح الكاميرا","Pilih dari galeri":"اختر من المعرض",
+  "Pilih atau ambil foto":"اختر أو التقط صورة","Pilih foto — langsung pindai otomatis":"اختر صورة — تحليل تلقائي فوري",
+  "Menganalisis foto…":"جارٍ تحليل الصورة…","Periksa hasil foto":"مراجعة النتائج","Waktu makan":"الوجبة","Isi catatan":"عناصر الوجبة",
+  "Cari makanan":"البحث عن طعام","Cari bahan atau masakan":"ابحث عن مكون أو طبق","Makanan pribadi":"أطعمتي","Ganti bahan":"استبدال",
+  "Scan barcode / QR dengan kamera":"مسح الباركود أو رمز QR بالكاميرا","Hentikan kamera":"إيقاف الكاميرا",
+  "Mulai puasa":"بدء الصيام","Akhiri puasa":"إنهاء الصيام","Catat berat":"تسجيل الوزن","Ganti bahasa":"تغيير اللغة","Tutup":"إغلاق",
+  "Catat ulang":"تسجيل مجددًا","Favorit":"مفضل","Coba lagi":"حاول مجددًا","Simpan dan hitung target":"حفظ وحساب الأهداف",
+  "Target harian sudah diperbarui.":"تم تحديث الأهداف اليومية.","Catatan makan tersimpan.":"تم حفظ الوجبة."
+ },
+ ja:{
+  "Jurnal":"記録","Profil":"プロフィール","Dasar ilmiah":"科学的根拠","Olahraga":"運動","Tanya Gizi":"栄養相談","Pengingat":"リマインダー",
+  "Masuk":"ログイン","Buat akun":"アカウント作成","Keluar":"ログアウト","Kata sandi":"パスワード","Minimal 8 karakter":"8文字以上",
+  "Tanggal lahir":"生年月日","Jenis kelamin":"性別","Laki-laki":"男性","Perempuan":"女性",
+  "Sudah punya akun?":"すでにアカウントをお持ちですか？","Baru di MacroMate?":"初めての方はこちら","Jurnal pribadi":"パーソナル食事記録",
+  "Mulai jurnal <em>gizimu.</em>":"あなたの<em>食事記録を始めよう。</em>","Kembali ke <em>jurnalmu.</em>":"おかえりなさい、<em>今日の記録へ。</em>",
+  "Isi piring,<br><em>hari demi hari.</em>":"毎日の食事を、<br><em>丁寧に記録。</em>",
+  "Catatan makan harian":"毎日の食事ログ","Energi & makronutrien":"カロリーと三大栄養素",
+  "Jurnal <em>harian.</em>":"今日の<em>記録。</em>","Catat makan":"食事を記録","Catatan makan":"食事記録","Energi tercatat":"摂取カロリー",
+  "Dikonsumsi":"摂取済み","Target harian":"1日の目標","kkal":"kcal","tersisa":"残り","di atas target":"目標超過","dari":"/",
+  "Karbohidrat":"炭水化物","Lemak":"脂質","Serat":"食物繊維","Protein":"たんぱく質","Makronutrien":"三大栄養素",
+  "Sarapan":"朝食","Makan siang":"昼食","Makan malam":"夕食","Camilan":"間食",
+  "Lihat":"見る","Catat":"記録","Hapus":"削除","Tambah":"追加","Kembali":"戻る","Simpan catatan":"保存する","Kemarin":"昨日",
+  "Belum ada makanan":"まだ記録がありません","Tujuh hari":"過去7日間","Hidrasi harian":"水分摂取","Air minum":"水分",
+  "Skor Gizi & Insight Mingguan":"週間栄養スコア","Timer Puasa":"断食タイマー","Berat Badan":"体重",
+  "Cari":"検索","Kombo":"セット","Barcode / QR":"バーコード / QR","Foto":"写真",
+  "Pindai foto":"写真をスキャン","Pindai ulang foto":"再スキャン","Buka kamera":"カメラを開く","Pilih dari galeri":"ギャラリーから選択",
+  "Pilih atau ambil foto":"写真を選択・撮影","Pilih foto — langsung pindai otomatis":"写真を選ぶと自動で解析します",
+  "Menganalisis foto…":"写真を解析中…","Periksa hasil foto":"解析結果を確認","Waktu makan":"食事区分","Isi catatan":"記録内容",
+  "Cari makanan":"食品を検索","Cari bahan atau masakan":"食材や料理名を検索","Makanan pribadi":"マイ食品","Ganti bahan":"食品を変更",
+  "Scan barcode / QR dengan kamera":"カメラでバーコード / QRを読み取る","Hentikan kamera":"カメラを停止",
+  "Mulai puasa":"断食を開始","Akhiri puasa":"断食を終了","Catat berat":"体重を記録","Ganti bahasa":"言語を変更","Tutup":"閉じる",
+  "Catat ulang":"再記録","Favorit":"お気に入り","Coba lagi":"再試行","Simpan dan hitung target":"保存して目標を計算",
+  "Target harian sudah diperbarui.":"1日の目標を更新しました。","Catatan makan tersimpan.":"食事を保存しました。"
+ },
+ ko:{
+  "Jurnal":"일지","Profil":"프로필","Dasar ilmiah":"과학적 근거","Olahraga":"운동","Tanya Gizi":"영양 상담","Pengingat":"알림",
+  "Masuk":"로그인","Buat akun":"회원가입","Keluar":"로그아웃","Kata sandi":"비밀번호","Minimal 8 karakter":"최소 8자 이상",
+  "Tanggal lahir":"생년월일","Jenis kelamin":"성별","Laki-laki":"남성","Perempuan":"여성",
+  "Sudah punya akun?":"이미 계정이 있으신가요?","Baru di MacroMate?":"처음 오셨나요?","Jurnal pribadi":"개인 식단 일지",
+  "Mulai jurnal <em>gizimu.</em>":"나만의 <em>식단 일지를 시작하세요.</em>","Kembali ke <em>jurnalmu.</em>":"다시 오신 것을 <em>환영합니다.</em>",
+  "Isi piring,<br><em>hari demi hari.</em>":"매일의 식사를,<br><em>차곡차곡 기록.</em>",
+  "Catatan makan harian":"일일 식단 기록","Energi & makronutrien":"칼로리 및 탄단지",
+  "Jurnal <em>harian.</em>":"오늘의 <em>일지.</em>","Catat makan":"식사 기록","Catatan makan":"식사 기록","Energi tercatat":"섭취 칼로리",
+  "Dikonsumsi":"섭취","Target harian":"일일 목표","kkal":"kcal","tersisa":"남음","di atas target":"목표 초과","dari":"/",
+  "Karbohidrat":"탄수화물","Lemak":"지방","Serat":"식이섬유","Protein":"단백질","Makronutrien":"다량 영양소",
+  "Sarapan":"아침","Makan siang":"점심","Makan malam":"저녁","Camilan":"간식",
+  "Lihat":"보기","Catat":"기록","Hapus":"삭제","Tambah":"추가","Kembali":"뒤로","Simpan catatan":"저장하기","Kemarin":"어제",
+  "Belum ada makanan":"기록된 음식 없음","Tujuh hari":"최근 7일","Hidrasi harian":"수분 섭취","Air minum":"물",
+  "Skor Gizi & Insight Mingguan":"주간 영양 점수","Timer Puasa":"단식 타이머","Berat Badan":"체중",
+  "Cari":"검색","Kombo":"세트","Barcode / QR":"바코드 / QR","Foto":"사진",
+  "Pindai foto":"사진 스캔","Pindai ulang foto":"다시 스캔","Buka kamera":"카메라 열기","Pilih dari galeri":"갤러리에서 선택",
+  "Pilih atau ambil foto":"사진 선택 또는 촬영","Pilih foto — langsung pindai otomatis":"사진 선택 시 자동 분석",
+  "Menganalisis foto…":"사진 분석 중…","Periksa hasil foto":"분석 결과 확인","Waktu makan":"식사 시간","Isi catatan":"기록 항목",
+  "Cari makanan":"음식 검색","Cari bahan atau masakan":"재료나 음식 검색","Makanan pribadi":"내 음식","Ganti bahan":"음식 변경",
+  "Scan barcode / QR dengan kamera":"카메라로 바코드 / QR 스캔","Hentikan kamera":"카메라 중지",
+  "Mulai puasa":"단식 시작","Akhiri puasa":"단식 종료","Catat berat":"체중 기록","Ganti bahasa":"언어 변경","Tutup":"닫기",
+  "Catat ulang":"다시 기록","Favorit":"즐겨찾기","Coba lagi":"다시 시도","Simpan dan hitung target":"저장 및 목표 계산",
+  "Target harian sudah diperbarui.":"일일 목표가 업데이트되었습니다.","Catatan makan tersimpan.":"식사가 저장되었습니다."
+ }
+};
+
+export const tr=value=>{
+ if(lang==='id')return value;
+ if(lang==='en')return Object.hasOwn(translations,value)?translations[value]:value;
+ const p=packs[lang];
+ if(p&&Object.hasOwn(p,value))return p[value];
+ return Object.hasOwn(translations,value)?translations[value]:value;
+};
+
+export const words=(idText,enText)=>{
+ if(lang==='id')return idText;
+ if(lang==='en')return enText;
+ const p=packs[lang];
+ if(p&&Object.hasOwn(p,idText))return p[idText];
+ if(p&&Object.hasOwn(p,enText))return p[enText];
+ return enText;
+};
 
 export function setLanguage(next){
- if(!['id','en'].includes(next))return;
+ if(!Object.hasOwn(LANG_META,next))return;
  lang=next;
- locale=lang==='en'?'en-US':'id-ID';
+ locale=LANG_META[next].locale;
  localStorage.setItem('macromate-language',lang);
+ if(typeof document!=='undefined'){
+  document.documentElement.lang=lang;
+  document.documentElement.dir=LANG_META[next].rtl?'rtl':'ltr';
+ }
 }
