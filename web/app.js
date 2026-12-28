@@ -1,10 +1,10 @@
-import './tanya-gizi.js?v=v3-8';
-import {tr,lang,locale,setLanguage} from './language.js?v=v3-8';
-import {$,esc,fmt,nutrientText,today,defaultMealType,meals,sources,field,select,session,setSession,api,modal,close,notice,submit,dateText,cacheGet,cacheSet,cacheClearAll} from './core.js?v=v3-8';
-import {openLog,reviewDraft,setScanProvider,prefetchCatalog,setRecentFoods} from './log.js?v=v3-8';
-import {plannerScreen} from './planner.js?v=v3-8';
-import {refreshReminder,reminderSettings} from './reminder.js?v=v3-8';
-import {mountFastingCard} from './fasting.js?v=v3-8';
+import './tanya-gizi.js?v=v3-9';
+import {tr,lang,locale,setLanguage} from './language.js?v=v3-9';
+import {$,esc,fmt,nutrientText,today,defaultMealType,meals,sources,field,select,session,setSession,api,modal,close,notice,submit,dateText,cacheGet,cacheSet,cacheClearAll} from './core.js?v=v3-9';
+import {openLog,reviewDraft,setScanProvider,prefetchCatalog,setRecentFoods} from './log.js?v=v3-9';
+import {plannerScreen} from './planner.js?v=v3-9';
+import {refreshReminder,reminderSettings} from './reminder.js?v=v3-9';
+import {mountFastingCard} from './fasting.js?v=v3-9';
 let day=today(),profile,serial=0,lastDashboard='',workoutState={goal:'',q:'',data:null},curBundle=null,lastResumeAt=0;
 const words=(id,en)=>lang==='en'?en:id;
 const routes={
@@ -47,9 +47,7 @@ function schedulePrefetch(){
 function dashboardSkeleton(){
  root.innerHTML=`<div class="top"><div><div class="skel-line skel-sm"></div><div class="skel-line skel-lg"></div></div><div class="actions"><div class="skel-pill"></div><div class="skel-pill"></div></div></div>
  <div class="summary"><section class="card skel-card"><div class="skel-line skel-sm"></div><div class="skel-line skel-xl"></div><div class="skel-line skel-md"></div></section><section class="card skel-card"><div class="skel-line skel-sm"></div><div class="skel-line skel-full"></div><div class="skel-line skel-full"></div><div class="skel-line skel-full"></div></section></div>
- <div class="journal-grid"><section class="card skel-card"><div class="skel-line skel-md"></div><div class="skel-row"></div><div class="skel-row"></div><div class="skel-row"></div><div class="skel-row"></div></section><aside class="stack">
- ${insightsCardHtml(extra.insights||curBundle?.insights)}
- <section class="card fasting-card" id="fasting-card"></section><section class="card skel-card"><div class="skel-line skel-sm"></div><div class="skel-line skel-lg"></div><div class="skel-box"></div></section></aside></div>`;
+ <div class="journal-grid"><section class="card skel-card"><div class="skel-line skel-md"></div><div class="skel-row"></div><div class="skel-row"></div><div class="skel-row"></div><div class="skel-row"></div></section><aside class="stack"><section class="card skel-card"><div class="skel-line skel-sm"></div><div class="skel-line skel-lg"></div><div class="skel-box"></div></section></aside></div>`;
 }
 
 // Dark mode toggle & persistence
@@ -379,6 +377,8 @@ function dash(data, water, weekly, weight, extra={}){
  }).join('')}
  ${water?`<div class="water-card"><div class="rowline"><strong>💧 ${words('Air minum','Water intake')}</strong><span>${fmt(water.consumed_ml)} / ${fmt(water.target_ml)} ml (${water.percent}%)</span></div><div class="water-bar"><i style="width:${water.percent}%"></i></div><div class="water-actions"><button class="ghost" type="button" data-water="250">+250 ml</button><button class="ghost" type="button" data-water="500">+500 ml</button>${lastWaterId?`<button class="link" type="button" id="water-undo">${words('Batalkan terakhir','Undo last')}</button>`:''}</div></div>`:''}</section>
  <aside class="stack">
+ ${insightsCardHtml(extra.insights||curBundle?.insights)}
+ <section class="card fasting-card" id="fasting-card"></section>
  <section class="card"><div class="rowline"><div><p class="eyebrow">${words('Target & perkembangan berat badan','Weight target & progress')}</p><h2 style="margin-bottom:4px">${curW!=null?`${fmt(curW,1)} <small>kg</small>`:'—'}</h2></div><button class="ghost" type="button" id="update-weight">＋ ${words('Catat berat','Log weight')}</button></div>
  <p class="fine">${tgtW!=null?`${words('Target','Target')}: <strong>${fmt(tgtW,1)} kg</strong> · ${diffW===0?words('Target tercapai!','Goal reached!'):`${fmt(Math.abs(diffW),1)} kg ${diffW>0?words('lagi untuk turun','to lose'):words('lagi untuk naik','to gain')}`}`:words('Belum ada target berat badan. Klik Catat berat untuk mengatur target.','No target weight set yet. Click Log weight to set one.')}</p>
  ${weightChartSvg(weight)}</section>

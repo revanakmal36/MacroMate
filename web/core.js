@@ -1,4 +1,4 @@
-import {tr,lang,locale} from './language.js?v=v3-8';
+import {tr,lang,locale} from './language.js?v=v3-9';
 export const $=s=>document.querySelector(s);
 export const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const fmt=(v,n=0)=>Number(v??0).toLocaleString(locale,{maximumFractionDigits:n});
