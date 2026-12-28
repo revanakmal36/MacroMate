@@ -890,3 +890,8 @@ nav a.active{box-shadow:inset 0 -2px var(--accent);color:var(--ink2)}
 [dir="rtl"] #language-options{right:auto;left:0}
 [dir="rtl"] .calai-pin{direction:rtl}
 [dir="rtl"] .meal-actions,[dir="rtl"] .rowline{flex-direction:row-reverse}
+/* === v4.2.1 Login & Header Stacking Fix === */
+header{position:relative;z-index:60}
+#language-options{z-index:70}
+.welcome{margin:clamp(18px,3.5vh,40px) 0}
+.authbox{padding:clamp(22px,2.8vw,32px)}
