@@ -1,5 +1,5 @@
-import {api, session} from './core.js?v=v3-9';
-import {lang} from './language.js?v=v3-9';
+import {api, session} from './core.js?v=v3-10';
+import {lang} from './language.js?v=v3-10';
 
 const words = (id, en) => lang === 'en' ? en : id;
 const el = (tag, text = '') => {
@@ -10,7 +10,7 @@ const el = (tag, text = '') => {
 
 const styles = el('link');
 styles.rel = 'stylesheet';
-styles.href = new URL('./nutrition-chat.css?v=v3-9', import.meta.url).href;
+styles.href = new URL('./nutrition-chat.css?v=v3-10', import.meta.url).href;
 document.head.append(styles);
 
 function bubble(role, author, text, sources = []) {

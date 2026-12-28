@@ -1,10 +1,10 @@
-import './tanya-gizi.js?v=v3-9';
-import {tr,lang,locale,setLanguage} from './language.js?v=v3-9';
-import {$,esc,fmt,nutrientText,today,defaultMealType,meals,sources,field,select,session,setSession,api,modal,close,notice,submit,dateText,cacheGet,cacheSet,cacheClearAll} from './core.js?v=v3-9';
-import {openLog,reviewDraft,setScanProvider,prefetchCatalog,setRecentFoods} from './log.js?v=v3-9';
-import {plannerScreen} from './planner.js?v=v3-9';
-import {refreshReminder,reminderSettings} from './reminder.js?v=v3-9';
-import {mountFastingCard} from './fasting.js?v=v3-9';
+import './tanya-gizi.js?v=v3-10';
+import {tr,lang,locale,setLanguage} from './language.js?v=v3-10';
+import {$,esc,fmt,nutrientText,today,defaultMealType,meals,sources,field,select,session,setSession,api,modal,close,notice,submit,dateText,cacheGet,cacheSet,cacheClearAll} from './core.js?v=v3-10';
+import {openLog,reviewDraft,setScanProvider,prefetchCatalog,setRecentFoods} from './log.js?v=v3-10';
+import {plannerScreen} from './planner.js?v=v3-10';
+import {refreshReminder,reminderSettings} from './reminder.js?v=v3-10';
+import {mountFastingCard} from './fasting.js?v=v3-10';
 let day=today(),profile,serial=0,lastDashboard='',workoutState={goal:'',q:'',data:null},curBundle=null,lastResumeAt=0;
 const words=(id,en)=>lang==='en'?en:id;
 const routes={
@@ -46,8 +46,9 @@ function schedulePrefetch(){
 }
 function dashboardSkeleton(){
  root.innerHTML=`<div class="top"><div><div class="skel-line skel-sm"></div><div class="skel-line skel-lg"></div></div><div class="actions"><div class="skel-pill"></div><div class="skel-pill"></div></div></div>
- <div class="summary"><section class="card skel-card"><div class="skel-line skel-sm"></div><div class="skel-line skel-xl"></div><div class="skel-line skel-md"></div></section><section class="card skel-card"><div class="skel-line skel-sm"></div><div class="skel-line skel-full"></div><div class="skel-line skel-full"></div><div class="skel-line skel-full"></div></section></div>
- <div class="journal-grid"><section class="card skel-card"><div class="skel-line skel-md"></div><div class="skel-row"></div><div class="skel-row"></div><div class="skel-row"></div><div class="skel-row"></div></section><aside class="stack"><section class="card skel-card"><div class="skel-line skel-sm"></div><div class="skel-line skel-lg"></div><div class="skel-box"></div></section></aside></div>`;
+ <section class="card skel-card" style="margin-bottom:14px"><div class="skel-line skel-full"></div></section>
+ <section class="card skel-card" style="margin-bottom:18px"><div class="skel-line skel-xl"></div><div class="skel-line skel-full"></div></section>
+ <div class="journal-grid"><div class="stack col-main"><section class="card skel-card"><div class="skel-line skel-md"></div><div class="skel-row"></div><div class="skel-row"></div><div class="skel-row"></div></section></div><aside class="stack col-side"><section class="card skel-card"><div class="skel-line skel-sm"></div><div class="skel-box"></div></section></aside></div>`;
 }
 
 // Dark mode toggle & persistence
@@ -324,19 +325,32 @@ async function silentRefreshDay(){
  }catch{}
 }
 
+function shiftIsoDay(iso,delta){
+ const d=new Date(iso+'T12:00:00Z');
+ d.setUTCDate(d.getUTCDate()+delta);
+ return d.toISOString().slice(0,10);
+}
 function streakBarHtml(g){
  if(!g)return '';
  const s=g.streak_days||0;
  const badge=s>=30?'👑':s>=14?'🏆':s>=7?'🔥':s>=3?'⭐':'🌱';
  const strip=(g.days_strip||[]).map(d=>{
-  const wd=new Date(d.date+'T12:00:00Z').toLocaleDateString(locale,{weekday:'narrow',timeZone:'UTC'});
-  return `<span class="day-dot ${d.logged?'done':''} ${d.is_today?'today':''}" title="${esc(d.date)}">${esc(wd)}</span>`;
+  const dt=new Date(d.date+'T12:00:00Z');
+  const wd=dt.toLocaleDateString(locale,{weekday:'short',timeZone:'UTC'}).replace(/\.$/,'');
+  const num=dt.getUTCDate();
+  const sel=d.date===day;
+  return `<button type="button" class="cal-day-pill ${d.logged?'done':''} ${d.is_today?'today':''} ${sel?'selected':''}" data-jump-day="${esc(d.date)}" aria-pressed="${sel}" title="${esc(dateText(d.date))}"><span class="cal-wd">${esc(wd)}</span><strong class="cal-num">${num}</strong><i class="cal-ind" aria-hidden="true"></i></button>`;
  }).join('');
  const goals=(g.micro_goals||[]).map(m=>`<span class="goal-pill ${m.done?'done':''}">${m.done?'✓':'○'} ${esc(lang==='en'?m.label_en:m.label_id)}</span>`).join('');
- return `<section class="card gamify-card">
-  <div class="gamify-top">
-   <div class="streak-head"><span class="streak-badge">${badge} <strong>${s} ${words('hari berturut-turut','day streak')}</strong></span><small class="fine">${words('Target lencana berikut:','Next badge:')} ${g.next_milestone} ${words('hari','days')}</small></div>
-   <div class="day-strip" aria-label="${words('Konsistensi 7 hari','7-day consistency')}">${strip}</div>
+ const isToday=day>=today();
+ return `<section class="card cal-strip-card">
+  <div class="cal-strip-head">
+   <div class="streak-head"><span class="streak-badge">${badge} <strong>${s} ${words('hari berturut-turut','day streak')}</strong></span><small class="fine">${words('Lencana berikut:','Next badge:')} ${g.next_milestone} ${words('hari','days')}</small></div>
+   <div class="cal-strip-nav" role="group" aria-label="${words('Kalender 7 hari interaktif','Interactive 7-day calendar')}">
+    <button type="button" class="cal-nav-btn" id="day-prev" aria-label="${words('Hari sebelumnya','Previous day')}">‹</button>
+    <div class="cal-days-row">${strip}</div>
+    <button type="button" class="cal-nav-btn" id="day-next" aria-label="${words('Hari berikutnya','Next day')}" ${isToday?'disabled':''}>›</button>
+   </div>
   </div>
   <div class="goals-row"><small class="fine">${words('Misi harian','Daily goals')} (${g.completed_goals||0}/3):</small><div class="goal-pills">${goals}</div></div>
  </section>`;
@@ -363,31 +377,62 @@ function dash(data, water, weekly, weight, extra={}){
  const entries=k=>data.meals.filter(m=>m.meal_type===k);
  const lastWaterId=water?.entries?.[0]?.id||'';
  const curW=weight?.current_weight_kg, tgtW=weight?.target_weight_kg, diffW=weight?.delta_to_target_kg;
+ const rem=goal!=null?Math.abs(goal-cal):0;
+ const over=goal!=null&&cal>goal;
  root.innerHTML=`<div class="top"><div><p class="eyebrow">${esc(dateText(day))}</p><h1>${displayName?`${tr("Halo")}, <em>${esc(displayName)}</em>`:tr("Jurnal <em>harian.</em>")}</h1></div><div class="actions"><input class="date-control" id="pickday" aria-label="${tr("Tanggal jurnal")}" type="date" value="${day}" max="${today()}"><button class="btn" id="add">＋ ${tr("Catat makan")}</button></div></div>
- <div class="summary"><section class="energy card"><div><p class="eyebrow">${tr("Energi tercatat")}</p><h2>${fmt(cal)} <small>${tr("kkal")}</small></h2><div class="fine">${goal?`${tr("dari")} ${fmt(goal)} ${tr("kkal")} · ${fmt(Math.abs(goal-cal))} ${tr("kkal")} ${goal>=cal?(tr("tersisa")):(tr("di atas target"))}`:(tr("Belum ada target pada tanggal ini"))}</div></div><div class="ring" style="--pct:${Math.min(pc,100)}%"><span>${pc}%</span></div></section>
- <section class="card macro"><p class="eyebrow">${tr("Makronutrien")}</p>${macroBars(t?.macronutrients,data.consumed)}</section></div>
  ${streakBarHtml(extra.gamification||curBundle?.gamification)}
- <div class="journal-grid"><section class="card"><div class="section-head"><h2>${tr("Catatan makan")}</h2><span class="badge">${data.meals.length} ${tr("catatan")}</span></div>
- ${data.drafts.map((m,i)=>`<div class="draft rowline"><span>${tr("Draf foto")} · ${meals[m.meal_type]}</span><button class="link" data-draft="${i}">${tr("Periksa")}</button></div>`).join('')}
- ${Object.entries(meals).map(([k,label],i)=>{
-  const list=entries(k);
-  const slotKcal=list.reduce((s,m)=>s+Number(m.total_calories||0),0);
-  const yest=(extra.yesterday_meals||curBundle?.yesterday_meals)?.[k];
-  return `<div class="meal"><span class="tile"><i>${['☼','◒','☾','✧'][i]}</i></span><div class="meal-info" data-meal-open="${k}" role="button" tabindex="0"><strong>${label}${list.length?` <span class="meal-kcal">${fmt(slotKcal)} ${tr("kkal")}</span>`:''}</strong><small>${list.length?esc(list.map(m=>m.items.map(x=>x.item_name).join(', ')).join(' · ')):(tr("Belum ada makanan"))}</small></div><div class="meal-slot-actions">${!list.length&&yest?`<button class="ghost copy-yest-btn" type="button" data-copy-yest="${k}" title="${esc((yest.preview||[]).join(', '))}">↺ ${words('Kemarin','Yesterday')}</button>`:''}${list.length?`<button class="ghost" type="button" data-meal="${k}">${tr("Lihat")}</button>`:''}<button class="icon meal-plus" type="button" data-meal-add="${k}" aria-label="${tr("Tambah")} ${esc(label)}" title="${tr("Tambah")} ${esc(label)}">＋</button></div></div>`;
- }).join('')}
- ${water?`<div class="water-card"><div class="rowline"><strong>💧 ${words('Air minum','Water intake')}</strong><span>${fmt(water.consumed_ml)} / ${fmt(water.target_ml)} ml (${water.percent}%)</span></div><div class="water-bar"><i style="width:${water.percent}%"></i></div><div class="water-actions"><button class="ghost" type="button" data-water="250">+250 ml</button><button class="ghost" type="button" data-water="500">+500 ml</button>${lastWaterId?`<button class="link" type="button" id="water-undo">${words('Batalkan terakhir','Undo last')}</button>`:''}</div></div>`:''}</section>
- <aside class="stack">
- ${insightsCardHtml(extra.insights||curBundle?.insights)}
- <section class="card fasting-card" id="fasting-card"></section>
- <section class="card"><div class="rowline"><div><p class="eyebrow">${words('Target & perkembangan berat badan','Weight target & progress')}</p><h2 style="margin-bottom:4px">${curW!=null?`${fmt(curW,1)} <small>kg</small>`:'—'}</h2></div><button class="ghost" type="button" id="update-weight">＋ ${words('Catat berat','Log weight')}</button></div>
- <p class="fine">${tgtW!=null?`${words('Target','Target')}: <strong>${fmt(tgtW,1)} kg</strong> · ${diffW===0?words('Target tercapai!','Goal reached!'):`${fmt(Math.abs(diffW),1)} kg ${diffW>0?words('lagi untuk turun','to lose'):words('lagi untuk naik','to gain')}`}`:words('Belum ada target berat badan. Klik Catat berat untuk mengatur target.','No target weight set yet. Click Log weight to set one.')}</p>
- ${weightChartSvg(weight)}</section>
- <section class="card"><p class="eyebrow">${tr("Energi")} · ${tr("kkal")}</p><h2>${tr("Tujuh hari")}</h2><div class="week">${weekChart(data.week)}</div><p class="fine" style="margin:6px 0 8px">${words("Ketuk salah satu batang hari untuk melihat rincian asupan.","Tap any day bar to view detailed intake.")}</p>
- ${weekly?`<div class="weekly-stats"><div><small>${words('Rata-rata kalori','Avg calories')}</small><strong>${fmt(weekly.averages.calories)} ${tr("kkal")}</strong></div><div><small>${words('Rata-rata protein','Avg protein')}</small><strong>${fmt(weekly.averages.protein_g,1)} g</strong></div><div><small>${words('Rata-rata serat','Avg fiber')}</small><strong>${fmt(weekly.averages.fiber_g,1)} g</strong></div><div><small>${words('Konsistensi','Streak')}</small><strong>${weekly.streak_days} ${words('hari','days')}</strong></div></div>`:''}
- <div class="export-row"><button class="ghost" type="button" id="export-csv">⬇ ${words('Ekspor CSV (7 hari)','Export CSV (7d)')}</button><button class="ghost" type="button" id="print-pdf">🖨 ${words('Cetak / PDF','Print / PDF')}</button></div></section>
- ${t?`<section class="card"><p class="eyebrow">${tr("Target harian")}</p><p class="metric">${fmt(goal)} <small>${tr("kkal")}</small></p><p class="fine">BMR ${fmt(t.energy.bmr_kcal)} · TDEE ${fmt(t.energy.tdee_kcal)} ${tr("kkal")}</p><div class="rowline"><a href="#olahraga">${words('Saran olahraga','Workouts')} ↗</a><a href="#sains">${tr("Dasar ilmiah")} ↗</a></div></section>`:''}</aside></div>`;
+ <section class="card yazio-hero">
+  <div class="yazio-ring-row">
+   <div class="yazio-side-stat">
+    <span class="eyebrow">${words('Dikonsumsi','Eaten')}</span>
+    <strong>${fmt(cal)}</strong>
+    <small>${tr("kkal")}</small>
+   </div>
+   <div class="yazio-ring-wrap">
+    <div class="yazio-ring ${over?'is-over':''}" style="--pct:${Math.min(pc,100)}%">
+     <div class="yazio-ring-core">
+      <strong>${goal!=null?fmt(rem):fmt(cal)}</strong>
+      <span>${goal!=null?(over?tr("di atas target"):tr("kkal tersisa")):tr("kkal")}</span>
+      <em class="yazio-pct">${pc}%</em>
+     </div>
+    </div>
+   </div>
+   <div class="yazio-side-stat">
+    <span class="eyebrow">${words('Target harian','Daily goal')}</span>
+    <strong>${goal!=null?fmt(goal):'—'}</strong>
+    <small>${tr("kkal")}</small>
+   </div>
+  </div>
+  <div class="yazio-macro-strip">${macroBars(t?.macronutrients,data.consumed)}</div>
+ </section>
+ <div class="journal-grid">
+  <div class="stack col-main">
+   <section class="card"><div class="section-head"><h2>${tr("Catatan makan")}</h2><span class="badge">${data.meals.length} ${tr("catatan")}</span></div>
+   ${data.drafts.map((m,i)=>`<div class="draft rowline"><span>${tr("Draf foto")} · ${meals[m.meal_type]}</span><button class="link" data-draft="${i}">${tr("Periksa")}</button></div>`).join('')}
+   ${Object.entries(meals).map(([k,label],i)=>{
+    const list=entries(k);
+    const slotKcal=list.reduce((s,m)=>s+Number(m.total_calories||0),0);
+    const yest=(extra.yesterday_meals||curBundle?.yesterday_meals)?.[k];
+    return `<div class="meal"><span class="tile tile-${i}"><i>${['☼','◒','☾','✧'][i]}</i></span><div class="meal-info" data-meal-open="${k}" role="button" tabindex="0"><strong>${label}${list.length?` <span class="meal-kcal">${fmt(slotKcal)} ${tr("kkal")}</span>`:''}</strong><small>${list.length?esc(list.map(m=>m.items.map(x=>x.item_name).join(', ')).join(' · ')):(tr("Belum ada makanan"))}</small></div><div class="meal-slot-actions">${!list.length&&yest?`<button class="ghost copy-yest-btn" type="button" data-copy-yest="${k}" title="${esc((yest.preview||[]).join(', '))}">↺ ${words('Kemarin','Yesterday')}</button>`:''}${list.length?`<button class="ghost" type="button" data-meal="${k}">${tr("Lihat")}</button>`:''}<button class="icon meal-plus" type="button" data-meal-add="${k}" aria-label="${tr("Tambah")} ${esc(label)}" title="${tr("Tambah")} ${esc(label)}">＋</button></div></div>`;
+   }).join('')}</section>
+   ${water?`<section class="card water-panel"><div class="rowline"><div><p class="eyebrow">💧 ${words('Hidrasi harian','Daily hydration')}</p><h3 style="margin:2px 0 0">${fmt(water.consumed_ml)} <small class="quiet">/ ${fmt(water.target_ml)} ml (${water.percent}%)</small></h3></div><div class="water-actions" style="margin:0"><button class="ghost" type="button" data-water="250">+250 ml</button><button class="ghost" type="button" data-water="500">+500 ml</button>${lastWaterId?`<button class="link" type="button" id="water-undo">${words('Batal','Undo')}</button>`:''}</div></div><div class="water-bar" style="margin-top:12px"><i style="width:${water.percent}%"></i></div></section>`:''}
+   <section class="card"><div class="rowline" style="margin-bottom:6px"><div><p class="eyebrow">${tr("Energi")} · ${tr("kkal")}</p><h2 style="margin:2px 0 0">${tr("Tujuh hari")}</h2></div><div class="export-row" style="margin:0"><button class="ghost" type="button" id="export-csv">⬇ CSV</button><button class="ghost" type="button" id="print-pdf">🖨 PDF</button></div></div><div class="week">${weekChart(data.week)}</div><p class="fine" style="margin:6px 0 10px">${words("Ketuk salah satu batang hari untuk melihat rincian asupan.","Tap any day bar to view detailed intake.")}</p>
+   ${weekly?`<div class="weekly-stats"><div><small>${words('Rata-rata kalori','Avg calories')}</small><strong>${fmt(weekly.averages.calories)} ${tr("kkal")}</strong></div><div><small>${words('Rata-rata protein','Avg protein')}</small><strong>${fmt(weekly.averages.protein_g,1)} g</strong></div><div><small>${words('Rata-rata serat','Avg fiber')}</small><strong>${fmt(weekly.averages.fiber_g,1)} g</strong></div><div><small>${words('Konsistensi','Streak')}</small><strong>${weekly.streak_days} ${words('hari','days')}</strong></div></div>`:''}</section>
+  </div>
+  <aside class="stack col-side">
+   ${insightsCardHtml(extra.insights||curBundle?.insights)}
+   <section class="card fasting-card" id="fasting-card"></section>
+   <section class="card"><div class="rowline"><div><p class="eyebrow">${words('Target & perkembangan berat badan','Weight target & progress')}</p><h2 style="margin-bottom:4px">${curW!=null?`${fmt(curW,1)} <small>kg</small>`:'—'}</h2></div><button class="ghost" type="button" id="update-weight">＋ ${words('Catat berat','Log weight')}</button></div>
+   <p class="fine">${tgtW!=null?`${words('Target','Target')}: <strong>${fmt(tgtW,1)} kg</strong> · ${diffW===0?words('Target tercapai!','Goal reached!'):`${fmt(Math.abs(diffW),1)} kg ${diffW>0?words('lagi untuk turun','to lose'):words('lagi untuk naik','to gain')}`}`:words('Belum ada target berat badan. Klik Catat berat untuk mengatur target.','No target weight set yet. Click Log weight to set one.')}</p>
+   ${weightChartSvg(weight)}</section>
+   ${t?`<section class="card"><p class="eyebrow">${tr("Target harian")}</p><p class="metric">${fmt(goal)} <small>${tr("kkal")}</small></p><p class="fine">BMR ${fmt(t.energy.bmr_kcal)} · TDEE ${fmt(t.energy.tdee_kcal)} ${tr("kkal")}</p><div class="rowline"><a href="#olahraga">${words('Saran olahraga','Workouts')} ↗</a><a href="#sains">${tr("Dasar ilmiah")} ↗</a></div></section>`:''}
+  </aside>
+ </div>`;
  attachCalendar($('#pickday'),(tr("Tanggal jurnal")),day);
  $('#pickday').onchange=e=>{if(e.target.value && e.target.value<=today()){day=e.target.value;render()}};
+ root.querySelectorAll('[data-jump-day]').forEach(b=>b.onclick=()=>{const target=b.dataset.jumpDay;if(target&&target<=today()&&target!==day){day=target;render()}});
+ if($('#day-prev'))$('#day-prev').onclick=()=>{day=shiftIsoDay(day,-1);render()};
+ if($('#day-next'))$('#day-next').onclick=()=>{const nxt=shiftIsoDay(day,1);if(nxt<=today()){day=nxt;render()}};
  $('#add').onclick=()=>openLog(day,defaultMealType(),onMealMutated);
  root.querySelectorAll('[data-week-day]').forEach(b=>b.onclick=()=>openDayDetail(b.dataset.weekDay));
  $('#update-weight').onclick=()=>{

@@ -1,7 +1,7 @@
-import {tr,lang,locale} from './language.js?v=v3-9';
-import {$,esc,fmt,nutrientText,select,field,meals,sources,api,modal,close,notice,submit,cacheGet,cacheSet,cacheDel} from './core.js?v=v3-9';
-import {words,bindVoice,choiceNumber} from './voice.js?v=v3-9';
-import {photoPanel,updateSummary,loadSnapshot,bindTotalWeight} from './photo-summary.js?v=v3-9';
+import {tr,lang,locale} from './language.js?v=v3-10';
+import {$,esc,fmt,nutrientText,select,field,meals,sources,api,modal,close,notice,submit,cacheGet,cacheSet,cacheDel} from './core.js?v=v3-10';
+import {words,bindVoice,choiceNumber} from './voice.js?v=v3-10';
+import {photoPanel,updateSummary,loadSnapshot,bindTotalWeight} from './photo-summary.js?v=v3-10';
 const units={get butir(){return tr("Butir telur")},get g(){return tr("Gram")},get centong(){return tr("Centong")},get potong(){return tr("Potong")},get sdm(){return tr("Sendok makan")},get mangkuk(){return tr("Mangkuk")}};
 const approximate={butir:50,g:1,centong:100,potong:50,sdm:10,mangkuk:150};
 let editor;
@@ -366,39 +366,6 @@ function presetsUI(){
  ensurePresets().then(items=>{allItems=items;renderList()}).catch(ex=>{if($('#preset-list'))$('#preset-list').innerHTML=`<p class="error">${esc(ex.message)}</p>`});
 }
 
-function quickAddUI(){
- const e=editor;
- $('#entry').innerHTML=`<div class="quick-add-box"><p class="sub">${words('Catat langsung tanpa mencari bahan di katalog — cocok untuk makanan warung atau estimasi cepat.','Log directly without searching the catalog — great for takeout or quick calorie estimates.')}</p>
- <form id="quick-add-form">
-  ${field(words('Nama makanan / menu','Food / meal name'),'item_name','text',`maxlength="100" placeholder="${words('Misalnya: Nasi Padang Rendang, Kopi Susu','E.g.: Nasi Padang, Iced Latte')}"`)}
-  ${field(words('Estimasi kalori (kkal)','Estimated calories (kcal)'),'calories','number','step="1" min="1" max="5000" placeholder="Contoh: 550"')}
-  <details class="quick-macros"><summary>${words('Tambah rincian makro (opsional)','Add macro details (optional)')}</summary>
-   <div class="quick-macro-grid">
-    <label class="field">${tr("Karbohidrat")} (g)<input name="carbs_g" type="number" step="any" min="0" max="1000" placeholder="0"></label>
-    <label class="field">Protein (g)<input name="protein_g" type="number" step="any" min="0" max="500" placeholder="0"></label>
-    <label class="field">${tr("Lemak")} (g)<input name="fat_g" type="number" step="any" min="0" max="500" placeholder="0"></label>
-   </div>
-  </details>
-  <p class="error" role="alert"></p>
-  <button class="btn full" type="submit">⚡ ${words('Simpan cepat','Quick save')}</button>
- </form></div>`;
- submit($('#quick-add-form'),async d=>{
-  const payload={
-   request_id:e.request_id,
-   meal_type:e.type,
-   logged_date:e.day,
-   item_name:d.item_name.trim(),
-   calories:Number(d.calories),
-   carbs_g:d.carbs_g===''?0:Number(d.carbs_g),
-   protein_g:d.protein_g===''?0:Number(d.protein_g),
-   fat_g:d.fat_g===''?0:Number(d.fat_g),
-  };
-  const saved=await api('/meals/quick','POST',payload);
-  close();
-  await e.done(saved);
-  notice(words('Catatan cepat tersimpan!','Quick meal saved!'));
- });
-}
 async function compress(blob){
  let url,bitmap;
  try{
@@ -519,7 +486,20 @@ function photoUI(){
   return;
  }
  const native=!!window.ReactNativeWebView;
- $('#entry').innerHTML=`<p class="sub">${tr("Foto makanan dari atas, lalu periksa bahan dan berat hasil estimasi.")}</p>${native?("<div class=\"actions\"><button class=\"ghost\" id=\"camera\">"+tr("Buka kamera")+"</button><button class=\"ghost\" id=\"gallery\">"+tr("Pilih dari galeri")+"</button></div>"):("<label class=\"field\">"+tr("Foto makanan")+"<input id=\"photo\" class=\"file-input\" type=\"file\" accept=\"image/jpeg,image/png,image/webp\"></label>")}<img id="preview" class="image-preview" alt="${tr("Foto yang akan dipindai")}" hidden><label class="field" style="margin-top:10px">${words('Nama makanan (opsional)','Food name (optional)')}<input id="photo-hint" maxlength="120" placeholder="${words('Misalnya: Bento HokBen, Nasi padang, atau Soto ayam','E.g.: Chicken bento, Fried rice, or Salad')}"></label>${(scanProvider==='groq'||scanProvider==='gemini')?(`<label class="check"><input type="checkbox" id="cloudconsent"><span>${words(`Saya setuju mengirim foto ini ke ${scanProvider==='gemini'?'Gemini':'Groq'} untuk dipelajari dan dianalisis.`,`I agree to send this photo to ${scanProvider==='gemini'?'Gemini':'Groq'} for analysis.`)}</span></label>`):''}<p class="error" role="alert" id="scanerr"></p><button class="btn full" id="scanbtn" disabled>${tr("Pindai foto")}</button>`;
+ $('#entry').innerHTML=`<div class="calai-dropzone">
+  <span class="calai-corner tl"></span><span class="calai-corner tr"></span><span class="calai-corner bl"></span><span class="calai-corner br"></span>
+  <img id="preview" class="calai-preview" alt="${tr("Foto yang akan dipindai")}" hidden>
+  <div class="calai-drop-inner">
+   <span class="calai-cam-icon" aria-hidden="true">📷</span>
+   <strong>${words('Pindai piring dari atas','Scan your meal from above')}</strong>
+   <p class="fine" style="margin:4px 0 12px">${words('Bahan dikenali otomatis lalu nilai gizinya diverifikasi ke TKPI, USDA & Open Food Facts.','Ingredients are detected automatically and verified against official nutrition databases.')}</p>
+   ${native?`<div class="actions" style="justify-content:center"><button class="btn" type="button" id="camera">📷 ${tr("Buka kamera")}</button><button class="ghost" type="button" id="gallery">🖼 ${tr("Pilih dari galeri")}</button></div>`:`<label class="btn calai-file-btn">📷 ${words('Pilih atau ambil foto','Choose or take photo')}<input id="photo" class="sr-only-input" type="file" accept="image/jpeg,image/png,image/webp"></label>`}
+  </div>
+ </div>
+ <label class="field" style="margin-top:12px">${words('Nama makanan (opsional, bantu akurasi)','Food name (optional, boosts accuracy)')}<input id="photo-hint" maxlength="120" placeholder="${words('Misalnya: Bento HokBen, Nasi padang, atau Ramen','E.g.: Chicken bento, Fried rice, or Ramen')}"></label>
+ ${(scanProvider==='groq'||scanProvider==='gemini')?(`<label class="check"><input type="checkbox" id="cloudconsent"><span>${words(`Saya setuju mengirim foto ini ke ${scanProvider==='gemini'?'Gemini':'Groq'} untuk dipelajari dan dianalisis.`,`I agree to send this photo to ${scanProvider==='gemini'?'Gemini':'Groq'} for analysis.`)}</span></label>`):''}
+ <p class="error" role="alert" id="scanerr"></p>
+ <button class="btn full" id="scanbtn" disabled>✦ ${tr("Pindai foto")}</button>`;
  if(native){for(const source of ['camera','gallery'])$('#'+source).onclick=()=>window.ReactNativeWebView.postMessage(JSON.stringify({action:'photo',source}))}
  else $('#photo').onchange=ev=>{if(ev.target.files[0])preparePhoto(ev.target.files[0])};
  if(editor.image)preparePhoto(editor.image);
@@ -534,20 +514,18 @@ function photoUI(){
 function show(){
  const e=editor,d=e.draft;
  modal(d?(tr("Periksa hasil foto")):(tr("Catat makan")),`${d?photoPanel():''}${select((tr("Waktu makan")),'meal_type',meals,e.type)}
- ${d?("<p class=\"badge\">"+words("Terverifikasi Database Gizi","Verified Nutrition Database")+"</p><p class=\"sub\">"+tr("Periksa setiap bahan dan gramnya. Centang tambahan seperti minyak hanya jika belum tercakup.")+"</p>"):`<div class="tabs tabs-5"><button id="manual" class="${e.tab==='manual'?'active':''}">${words('Cari','Search')}</button><button id="presetsTab" class="${e.tab==='presets'?'active':''}">🍽 ${words('Kombo','Combos')}</button><button id="quickTab" class="${e.tab==='quick'?'active':''}">⚡ ${words('Cepat','Quick')}</button><button id="barcodeTab" class="${e.tab==='barcode'?'active':''}">Barcode</button><button id="photoTab" class="${e.tab==='photo'?'active':''}">${words('Foto','Photo')}</button></div>`}
- ${d&&!e.replacing?`<details class="extra-ingredients"><summary>${tr('Tambah bahan dari katalog')}</summary><div id="entry"></div></details>`:'<div id="entry"></div>'}<div id="cart" ${(e.tab==='photo'||e.tab==='quick'||e.tab==='presets')&&!d?'hidden':''}><h3 style="margin:15px 0 4px">${tr("Isi catatan")}</h3><div id="basket"></div><p class="error" role="alert" id="saveerr"></p><button class="btn full" id="save">${tr("Simpan catatan")}</button></div>`);
+ ${d?("<p class=\"sub\" style=\"margin-top:0\">"+tr("Periksa setiap bahan dan gramnya. Centang tambahan seperti minyak hanya jika belum tercakup.")+"</p>"):`<div class="tabs tabs-4"><button id="manual" class="${e.tab==='manual'?'active':''}">${words('Cari','Search')}</button><button id="presetsTab" class="${e.tab==='presets'?'active':''}">🍽 ${words('Kombo','Combos')}</button><button id="barcodeTab" class="${e.tab==='barcode'?'active':''}">Barcode</button><button id="photoTab" class="${e.tab==='photo'?'active':''}">📷 ${words('Foto','Photo')}</button></div>`}
+ ${d&&!e.replacing?`<details class="extra-ingredients"><summary>${tr('Tambah bahan dari katalog')}</summary><div id="entry"></div></details>`:'<div id="entry"></div>'}<div id="cart" ${(e.tab==='photo'||e.tab==='presets')&&!d?'hidden':''}><h3 style="margin:15px 0 4px">${tr("Isi catatan")}</h3><div id="basket"></div><p class="error" role="alert" id="saveerr"></p><button class="btn full" id="save">${tr("Simpan catatan")}</button></div>`);
  if(d){loadSnapshot(e,$('.scan-card'));bindTotalWeight(e,wireBasket)}
  $('[name=meal_type]').onchange=ev=>e.type=ev.target.value;
  if(!d){
   $('#manual').onclick=()=>{stopBarcodeCam();e.tab='manual';show()};
   $('#presetsTab').onclick=()=>{stopBarcodeCam();e.tab='presets';show()};
-  $('#quickTab').onclick=()=>{stopBarcodeCam();e.tab='quick';show()};
   $('#barcodeTab').onclick=()=>{e.tab='barcode';show()};
   $('#photoTab').onclick=()=>{stopBarcodeCam();if(scanProvider==='disabled'){notice((tr("Pemindaian foto belum diaktifkan. Gunakan pencatatan manual.")));return}if(e.rows.length&&!window.confirm((tr("Berpindah ke foto akan memulai catatan baru. Lanjutkan?"))))return;e.rows=[];e.tab='photo';show()};
  }
  if(e.tab==='photo'&&!d)photoUI();
  else if(e.tab==='presets'&&!d)presetsUI();
- else if(e.tab==='quick'&&!d)quickAddUI();
  else if(e.tab==='barcode'&&!d)barcodeUI();
  else{
  $('#entry').innerHTML=`<div id="recent-bar"></div><div id="templates-bar"></div><label class="field">${e.replacing?(tr("Ganti")+" ")+esc(e.replacing.item_name)+(" "+tr("dengan")):d?(tr("Tambah bahan dari katalog")):(tr("Cari bahan atau masakan"))}<input id="query" placeholder="${tr("Misalnya nasi, kangkung, brokoli, atau telur")}" value="${esc(e.query)}" autocomplete="off"></label><button class="ghost voice-button" type="button" id="food-voice" aria-pressed="false">${words('Pilih bahan dengan suara','Choose an ingredient by voice')}</button><small class="fine">${words('Ucapkan “brokoli 100 gram” atau “pilih nomor dua”.','Say “broccoli 100 grams” or “choose number two”.')}</small><p class="voice-status" role="status"></p><div id="results" class="scroll"></div><div class="rowline" style="margin-top:8px"><button class="link" id="custom">＋ ${tr("Makanan pribadi")}</button><button class="link" id="hidden-cat">${words('Pulihkan katalog','Restore catalog')}</button></div>`;
