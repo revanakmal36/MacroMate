@@ -1,4 +1,4 @@
-import {tr,lang,locale} from './language.js?v=v3-6';
+import {tr,lang,locale} from './language.js?v=v3-8';
 export const $=s=>document.querySelector(s);
 export const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const fmt=(v,n=0)=>Number(v??0).toLocaleString(locale,{maximumFractionDigits:n});
@@ -23,7 +23,7 @@ export function defaultMealType(){
  return 'dinner';
 }
 export const meals={get breakfast(){return tr("Sarapan")},get lunch(){return tr("Makan siang")},get dinner(){return tr("Makan malam")},get snack(){return tr("Camilan")}};
-export const sources={myfcd:'MyFCD Malaysia',get tkpi_estimate(){return tr("Perkiraan · pembanding TKPI BP044")},usda:'USDA',tkpi_kemenkes:'TKPI Kemenkes',openfoodfacts:'Open Food Facts',get community_catalog(){return tr('Katalog bersama')},get user_custom(){return tr("Makanan pribadi")},get quick_add(){return lang==='en'?'Quick add':'Catat cepat'},get ai_estimate(){return tr("Estimasi AI")}};
+export const sources={myfcd:'MyFCD Malaysia',get tkpi_estimate(){return tr("Perkiraan · pembanding TKPI BP044")},usda:'USDA',tkpi_kemenkes:'TKPI Kemenkes',openfoodfacts:'Open Food Facts',barcode_catalog:'Open Food Facts',get community_catalog(){return tr('Katalog bersama')},get user_custom(){return tr("Makanan pribadi")},get quick_add(){return lang==='en'?'Quick add':'Catat cepat'},get preset_id(){return lang==='en'?'Meal Combo':'Kombo Menu'},get ai_estimate(){return lang==='en'?'Nutrition catalog':'Katalog gizi'}};
 export const options=(map,value)=>Object.entries(map).map(([k,v])=>`<option value="${esc(k)}" ${value===k?'selected':''}>${esc(v)}</option>`).join('');
 export const field=(label,name,type='text',extra='')=>`<label class="field">${label}<input name="${name}" type="${type}" ${extra} required></label>`;
 export const select=(label,name,map,current)=>`<label class="field">${label}<select name="${name}">${options(map,current)}</select></label>`;

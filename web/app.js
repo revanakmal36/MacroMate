@@ -1,9 +1,10 @@
-import './tanya-gizi.js?v=v3-6';
-import {tr,lang,locale,setLanguage} from './language.js?v=v3-6';
-import {$,esc,fmt,nutrientText,today,defaultMealType,meals,sources,field,select,session,setSession,api,modal,close,notice,submit,dateText,cacheGet,cacheSet,cacheClearAll} from './core.js?v=v3-6';
-import {openLog,reviewDraft,setScanProvider,prefetchCatalog,setRecentFoods} from './log.js?v=v3-6';
-import {plannerScreen} from './planner.js?v=v3-6';
-import {refreshReminder,reminderSettings} from './reminder.js?v=v3-6';
+import './tanya-gizi.js?v=v3-8';
+import {tr,lang,locale,setLanguage} from './language.js?v=v3-8';
+import {$,esc,fmt,nutrientText,today,defaultMealType,meals,sources,field,select,session,setSession,api,modal,close,notice,submit,dateText,cacheGet,cacheSet,cacheClearAll} from './core.js?v=v3-8';
+import {openLog,reviewDraft,setScanProvider,prefetchCatalog,setRecentFoods} from './log.js?v=v3-8';
+import {plannerScreen} from './planner.js?v=v3-8';
+import {refreshReminder,reminderSettings} from './reminder.js?v=v3-8';
+import {mountFastingCard} from './fasting.js?v=v3-8';
 let day=today(),profile,serial=0,lastDashboard='',workoutState={goal:'',q:'',data:null},curBundle=null,lastResumeAt=0;
 const words=(id,en)=>lang==='en'?en:id;
 const routes={
@@ -46,7 +47,9 @@ function schedulePrefetch(){
 function dashboardSkeleton(){
  root.innerHTML=`<div class="top"><div><div class="skel-line skel-sm"></div><div class="skel-line skel-lg"></div></div><div class="actions"><div class="skel-pill"></div><div class="skel-pill"></div></div></div>
  <div class="summary"><section class="card skel-card"><div class="skel-line skel-sm"></div><div class="skel-line skel-xl"></div><div class="skel-line skel-md"></div></section><section class="card skel-card"><div class="skel-line skel-sm"></div><div class="skel-line skel-full"></div><div class="skel-line skel-full"></div><div class="skel-line skel-full"></div></section></div>
- <div class="journal-grid"><section class="card skel-card"><div class="skel-line skel-md"></div><div class="skel-row"></div><div class="skel-row"></div><div class="skel-row"></div><div class="skel-row"></div></section><aside class="stack"><section class="card skel-card"><div class="skel-line skel-sm"></div><div class="skel-line skel-lg"></div><div class="skel-box"></div></section></aside></div>`;
+ <div class="journal-grid"><section class="card skel-card"><div class="skel-line skel-md"></div><div class="skel-row"></div><div class="skel-row"></div><div class="skel-row"></div><div class="skel-row"></div></section><aside class="stack">
+ ${insightsCardHtml(extra.insights||curBundle?.insights)}
+ <section class="card fasting-card" id="fasting-card"></section><section class="card skel-card"><div class="skel-line skel-sm"></div><div class="skel-line skel-lg"></div><div class="skel-box"></div></section></aside></div>`;
 }
 
 // Dark mode toggle & persistence
@@ -300,7 +303,7 @@ async function onMealMutated(savedMeal){
   else curBundle.daily.meals.push(savedMeal);
   recomputeConsumed(curBundle.daily);
   saveBundleCache(curBundle);
-  dash(curBundle.daily,curBundle.water,curBundle.weekly,curBundle.weight);
+  dash(curBundle.daily,curBundle.water,curBundle.weekly,curBundle.weight,curBundle);
   silentRefreshDay();
   return;
  }
@@ -318,12 +321,43 @@ async function silentRefreshDay(){
   saveBundleCache(b,selected,lang);
   const nextSnap=JSON.stringify({data:b.daily,water:b.water,weekly:b.weekly,weight:b.weight});
   if(nextSnap!==lastDashboard&&!$('#modal').open&&document.activeElement!==$('#pickday')){
-   dash(b.daily,b.water,b.weekly,b.weight);
+   dash(b.daily,b.water,b.weekly,b.weight,b);
   }
  }catch{}
 }
 
-function dash(data, water, weekly, weight){
+function streakBarHtml(g){
+ if(!g)return '';
+ const s=g.streak_days||0;
+ const badge=s>=30?'👑':s>=14?'🏆':s>=7?'🔥':s>=3?'⭐':'🌱';
+ const strip=(g.days_strip||[]).map(d=>{
+  const wd=new Date(d.date+'T12:00:00Z').toLocaleDateString(locale,{weekday:'narrow',timeZone:'UTC'});
+  return `<span class="day-dot ${d.logged?'done':''} ${d.is_today?'today':''}" title="${esc(d.date)}">${esc(wd)}</span>`;
+ }).join('');
+ const goals=(g.micro_goals||[]).map(m=>`<span class="goal-pill ${m.done?'done':''}">${m.done?'✓':'○'} ${esc(lang==='en'?m.label_en:m.label_id)}</span>`).join('');
+ return `<section class="card gamify-card">
+  <div class="gamify-top">
+   <div class="streak-head"><span class="streak-badge">${badge} <strong>${s} ${words('hari berturut-turut','day streak')}</strong></span><small class="fine">${words('Target lencana berikut:','Next badge:')} ${g.next_milestone} ${words('hari','days')}</small></div>
+   <div class="day-strip" aria-label="${words('Konsistensi 7 hari','7-day consistency')}">${strip}</div>
+  </div>
+  <div class="goals-row"><small class="fine">${words('Misi harian','Daily goals')} (${g.completed_goals||0}/3):</small><div class="goal-pills">${goals}</div></div>
+ </section>`;
+}
+function insightsCardHtml(ins){
+ if(!ins)return '';
+ const sc=ins.nutrition_score??0;
+ const delta=ins.avg_calorie_delta;
+ const deltaText=delta==null?'—':`${delta>0?'+':''}${fmt(delta)} ${tr("kkal")}/${words('hari','day')}`;
+ return `<section class="card insights-card">
+  <div class="rowline">
+   <div><p class="eyebrow">✦ ${words('Skor Gizi & Insight Mingguan','Weekly Nutrition Score')}</p><h2 style="margin:2px 0 0">${sc}<small>/100</small></h2></div>
+   <span class="badge">${deltaText}</span>
+  </div>
+  <p class="fine" style="margin:8px 0 0;line-height:1.45">${esc(ins.coach_tip||'')}</p>
+ </section>`;
+}
+
+function dash(data, water, weekly, weight, extra={}){
  $('#pickday')?._flatpickr?.destroy();
  lastDashboard=JSON.stringify({data,water,weekly,weight});
  const t=data.target,cal=data.consumed.calories,goal=t?.energy.target_calories,pc=goal?Math.round(100*cal/goal):0;
@@ -334,12 +368,14 @@ function dash(data, water, weekly, weight){
  root.innerHTML=`<div class="top"><div><p class="eyebrow">${esc(dateText(day))}</p><h1>${displayName?`${tr("Halo")}, <em>${esc(displayName)}</em>`:tr("Jurnal <em>harian.</em>")}</h1></div><div class="actions"><input class="date-control" id="pickday" aria-label="${tr("Tanggal jurnal")}" type="date" value="${day}" max="${today()}"><button class="btn" id="add">＋ ${tr("Catat makan")}</button></div></div>
  <div class="summary"><section class="energy card"><div><p class="eyebrow">${tr("Energi tercatat")}</p><h2>${fmt(cal)} <small>${tr("kkal")}</small></h2><div class="fine">${goal?`${tr("dari")} ${fmt(goal)} ${tr("kkal")} · ${fmt(Math.abs(goal-cal))} ${tr("kkal")} ${goal>=cal?(tr("tersisa")):(tr("di atas target"))}`:(tr("Belum ada target pada tanggal ini"))}</div></div><div class="ring" style="--pct:${Math.min(pc,100)}%"><span>${pc}%</span></div></section>
  <section class="card macro"><p class="eyebrow">${tr("Makronutrien")}</p>${macroBars(t?.macronutrients,data.consumed)}</section></div>
+ ${streakBarHtml(extra.gamification||curBundle?.gamification)}
  <div class="journal-grid"><section class="card"><div class="section-head"><h2>${tr("Catatan makan")}</h2><span class="badge">${data.meals.length} ${tr("catatan")}</span></div>
  ${data.drafts.map((m,i)=>`<div class="draft rowline"><span>${tr("Draf foto")} · ${meals[m.meal_type]}</span><button class="link" data-draft="${i}">${tr("Periksa")}</button></div>`).join('')}
  ${Object.entries(meals).map(([k,label],i)=>{
   const list=entries(k);
   const slotKcal=list.reduce((s,m)=>s+Number(m.total_calories||0),0);
-  return `<div class="meal"><span class="tile"><i>${['☼','◒','☾','✧'][i]}</i></span><div class="meal-info" data-meal-open="${k}" role="button" tabindex="0"><strong>${label}${list.length?` <span class="meal-kcal">${fmt(slotKcal)} ${tr("kkal")}</span>`:''}</strong><small>${list.length?esc(list.map(m=>m.items.map(x=>x.item_name).join(', ')).join(' · ')):(tr("Belum ada makanan"))}</small></div><div class="meal-slot-actions">${list.length?`<button class="ghost" type="button" data-meal="${k}">${tr("Lihat")}</button>`:''}<button class="icon meal-plus" type="button" data-meal-add="${k}" aria-label="${tr("Tambah")} ${esc(label)}" title="${tr("Tambah")} ${esc(label)}">＋</button></div></div>`;
+  const yest=(extra.yesterday_meals||curBundle?.yesterday_meals)?.[k];
+  return `<div class="meal"><span class="tile"><i>${['☼','◒','☾','✧'][i]}</i></span><div class="meal-info" data-meal-open="${k}" role="button" tabindex="0"><strong>${label}${list.length?` <span class="meal-kcal">${fmt(slotKcal)} ${tr("kkal")}</span>`:''}</strong><small>${list.length?esc(list.map(m=>m.items.map(x=>x.item_name).join(', ')).join(' · ')):(tr("Belum ada makanan"))}</small></div><div class="meal-slot-actions">${!list.length&&yest?`<button class="ghost copy-yest-btn" type="button" data-copy-yest="${k}" title="${esc((yest.preview||[]).join(', '))}">↺ ${words('Kemarin','Yesterday')}</button>`:''}${list.length?`<button class="ghost" type="button" data-meal="${k}">${tr("Lihat")}</button>`:''}<button class="icon meal-plus" type="button" data-meal-add="${k}" aria-label="${tr("Tambah")} ${esc(label)}" title="${tr("Tambah")} ${esc(label)}">＋</button></div></div>`;
  }).join('')}
  ${water?`<div class="water-card"><div class="rowline"><strong>💧 ${words('Air minum','Water intake')}</strong><span>${fmt(water.consumed_ml)} / ${fmt(water.target_ml)} ml (${water.percent}%)</span></div><div class="water-bar"><i style="width:${water.percent}%"></i></div><div class="water-actions"><button class="ghost" type="button" data-water="250">+250 ml</button><button class="ghost" type="button" data-water="500">+500 ml</button>${lastWaterId?`<button class="link" type="button" id="water-undo">${words('Batalkan terakhir','Undo last')}</button>`:''}</div></div>`:''}</section>
  <aside class="stack">
@@ -371,13 +407,13 @@ function dash(data, water, weekly, weight){
    w.percent=w.target_ml?Math.min(100,Math.round(100*w.consumed_ml/w.target_ml)):0;
    w.entries=[{id:'opt-'+Date.now(),amount_ml:amt,created_at:new Date().toISOString()},...(w.entries||[])];
    saveBundleCache(curBundle);
-   dash(curBundle.daily,curBundle.water,curBundle.weekly,curBundle.weight);
+   dash(curBundle.daily,curBundle.water,curBundle.weekly,curBundle.weight,curBundle);
   }
   try{
    const freshWater=await api('/water','POST',{amount_ml:amt,logged_date:day});
-   if(curBundle){curBundle.water=freshWater;saveBundleCache(curBundle);dash(curBundle.daily,curBundle.water,curBundle.weekly,curBundle.weight);}
+   if(curBundle){curBundle.water=freshWater;saveBundleCache(curBundle);dash(curBundle.daily,curBundle.water,curBundle.weekly,curBundle.weight,curBundle);}
   }catch(e){
-   if(curBundle&&prevWater){curBundle.water=prevWater;saveBundleCache(curBundle);dash(curBundle.daily,curBundle.water,curBundle.weekly,curBundle.weight);}
+   if(curBundle&&prevWater){curBundle.water=prevWater;saveBundleCache(curBundle);dash(curBundle.daily,curBundle.water,curBundle.weekly,curBundle.weight,curBundle);}
    notice(e.message);
   }
  });
@@ -391,13 +427,13 @@ function dash(data, water, weekly, weight){
    w.consumed_ml=Math.max(0,Number(w.consumed_ml||0)-Number(removed?.amount_ml||0));
    w.percent=w.target_ml?Math.min(100,Math.round(100*w.consumed_ml/w.target_ml)):0;
    saveBundleCache(curBundle);
-   dash(curBundle.daily,curBundle.water,curBundle.weekly,curBundle.weight);
+   dash(curBundle.daily,curBundle.water,curBundle.weekly,curBundle.weight,curBundle);
   }
   try{
    await api('/water/'+encodeURIComponent(lastWaterId),'DELETE');
    silentRefreshDay();
   }catch(e){
-   if(curBundle&&prevWater){curBundle.water=prevWater;saveBundleCache(curBundle);dash(curBundle.daily,curBundle.water,curBundle.weekly,curBundle.weight);}
+   if(curBundle&&prevWater){curBundle.water=prevWater;saveBundleCache(curBundle);dash(curBundle.daily,curBundle.water,curBundle.weekly,curBundle.weight,curBundle);}
    notice(e.message);
   }
  };
@@ -441,6 +477,22 @@ function dash(data, water, weekly, weight){
  root.querySelectorAll('[data-draft]').forEach(b=>b.onclick=()=>reviewDraft(data.drafts[+b.dataset.draft],onMealMutated));
  // 1-tap direct add per meal slot
  root.querySelectorAll('[data-meal-add]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();openLog(day,b.dataset.mealAdd,onMealMutated)});
+ mountFastingCard($('#fasting-card'));
+ root.querySelectorAll('[data-copy-yest]').forEach(b=>b.onclick=async ev=>{
+  ev.stopPropagation();
+  b.disabled=true;
+  try{
+   const res=await api('/meals/copy-yesterday','POST',{target_date:day,meal_type:b.dataset.copyYest});
+   if(curBundle?.daily&&Array.isArray(res?.meals)){
+    for(const m of res.meals)curBundle.daily.meals.push(m);
+    recomputeConsumed(curBundle.daily);
+    saveBundleCache(curBundle);
+    dash(curBundle.daily,curBundle.water,curBundle.weekly,curBundle.weight,curBundle);
+    silentRefreshDay();
+   }else{await render()}
+   notice(words('Menu kemarin berhasil disalin!',"Yesterday's meal copied!"));
+  }catch(e){b.disabled=false;notice(e.message)}
+ });
  const openMealSlot=k=>{
   const list=entries(k);
   if(!list.length)return openLog(day,k,onMealMutated);
@@ -470,13 +522,13 @@ function dash(data, water, weekly, weight){
     curBundle.daily.meals=curBundle.daily.meals.filter(m=>m.id!==targetId);
     recomputeConsumed(curBundle.daily);
     saveBundleCache(curBundle);
-    dash(curBundle.daily,curBundle.water,curBundle.weekly,curBundle.weight);
+    dash(curBundle.daily,curBundle.water,curBundle.weekly,curBundle.weight,curBundle);
    }
    try{
     await api('/meals/'+targetId,'DELETE');
     silentRefreshDay();
    }catch(e){
-    if(curBundle&&prevDaily){curBundle.daily=prevDaily;saveBundleCache(curBundle);dash(curBundle.daily,curBundle.water,curBundle.weekly,curBundle.weight);}
+    if(curBundle&&prevDaily){curBundle.daily=prevDaily;saveBundleCache(curBundle);dash(curBundle.daily,curBundle.water,curBundle.weekly,curBundle.weight,curBundle);}
     notice(e.message);
    }
   });
@@ -511,7 +563,7 @@ async function render(){
    if(!profile.biometrics){nav('profil');profileScreen();return;}
    nav('hari');refreshReminder();
    curBundle=cached;
-   dash(cached.daily,cached.water,cached.weekly,cached.weight);
+   dash(cached.daily,cached.water,cached.weekly,cached.weight,cached);
   }else{
    nav('hari');
    dashboardSkeleton();
@@ -527,7 +579,7 @@ async function render(){
    refreshReminder();
    const nextSnap=JSON.stringify({data:b.daily,water:b.water,weekly:b.weekly,weight:b.weight});
    if(nextSnap!==lastDashboard||!cached){
-    dash(b.daily,b.water,b.weekly,b.weight);
+    dash(b.daily,b.water,b.weekly,b.weight,b);
    }
   }catch(e){
    if(id===serial&&!cached){

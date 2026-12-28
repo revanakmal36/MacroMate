@@ -1,7 +1,7 @@
-import {tr,lang,locale} from './language.js?v=v3-6';
-import {$,esc,fmt,nutrientText,select,field,meals,sources,api,modal,close,notice,submit,cacheGet,cacheSet,cacheDel} from './core.js?v=v3-6';
-import {words,bindVoice,choiceNumber} from './voice.js?v=v3-6';
-import {photoPanel,updateSummary,loadSnapshot,bindTotalWeight} from './photo-summary.js?v=v3-6';
+import {tr,lang,locale} from './language.js?v=v3-8';
+import {$,esc,fmt,nutrientText,select,field,meals,sources,api,modal,close,notice,submit,cacheGet,cacheSet,cacheDel} from './core.js?v=v3-8';
+import {words,bindVoice,choiceNumber} from './voice.js?v=v3-8';
+import {photoPanel,updateSummary,loadSnapshot,bindTotalWeight} from './photo-summary.js?v=v3-8';
 const units={get butir(){return tr("Butir telur")},get g(){return tr("Gram")},get centong(){return tr("Centong")},get potong(){return tr("Potong")},get sdm(){return tr("Sendok makan")},get mangkuk(){return tr("Mangkuk")}};
 const approximate={butir:50,g:1,centong:100,potong:50,sdm:10,mangkuk:150};
 let editor;
@@ -286,6 +286,86 @@ function customForm(){
  $('#back').onclick=show;
  submit($('#modal-body form'),async d=>{for(const k of ['calories','carbs_g','protein_g','fat_g'])d[k]=Number(d[k]);d.fiber_g=d.fiber_g===''?null:Number(d.fiber_g);const f=await api('/foods/custom','POST',d);invalidateCatalogCache();show();addFood(f)});
 }
+const presetMem={};
+async function ensurePresets(){
+ const curLang=lang;
+ if(presetMem[curLang]?.length)return presetMem[curLang];
+ const cached=cacheGet('presets-v38:'+curLang,24*3600000);
+ if(Array.isArray(cached)&&cached.length){presetMem[curLang]=cached;return cached;}
+ const res=await api('/foods/presets?language='+curLang);
+ const items=res?.items||[];
+ presetMem[curLang]=items;
+ cacheSet('presets-v38:'+curLang,items);
+ return items;
+}
+function presetsUI(){
+ const e=editor;
+ const cats={
+  all:words('Semua','All'),
+  breakfast:words('Sarapan','Breakfast'),
+  main:words('Nusantara','Local'),
+  international:'🌍 Global',
+  snack:words('Camilan','Snacks'),
+  drink:words('Minuman','Drinks'),
+ };
+ e.presetCat=e.presetCat||'all';
+ e.presetMult=e.presetMult||1;
+ e.presetQ=e.presetQ||'';
+ $('#entry').innerHTML=`<p class="sub">${words('60+ paket menu Indonesia & Global siap catat dalam 1 ketuk — bahan & makro sudah terhitung otomatis.','60+ Indonesian & Global meal combos in 1 tap — ingredients & macros pre-calculated.')}</p>
+ <div class="preset-controls">
+  <input id="preset-q" placeholder="${words('Cari kombo: nasi padang, ramen, soto, burger, kopi…','Search combos: rendang, ramen, soto, burger…')}" value="${esc(e.presetQ)}" autocomplete="off">
+  <div class="preset-mult" role="group" aria-label="${words('Skala porsi','Portion scale')}">
+   ${[0.5,1,1.5].map(m=>`<button type="button" class="portion-chip ${e.presetMult===m?'active':''}" data-pmult="${m}">${m}×</button>`).join('')}
+  </div>
+ </div>
+ <div class="portion-chips" id="preset-cats" style="margin-bottom:10px">
+  ${Object.entries(cats).map(([k,v])=>`<button type="button" class="portion-chip ${e.presetCat===k?'active':''}" data-pcat="${k}">${esc(v)}</button>`).join('')}
+ </div>
+ <div id="preset-list" class="scroll"><p class="sub">${words('Memuat kombo…','Loading combos…')}</p></div>`;
+
+ let allItems=[];
+ const renderList=()=>{
+  const box=$('#preset-list');
+  if(!box)return;
+  const q=e.presetQ.trim().toLowerCase();
+  const m=e.presetMult||1;
+  const filtered=allItems.filter(p=>{
+   if(e.presetCat!=='all'&&p.category!==e.presetCat)return false;
+   if(!q)return true;
+   return (p.name||'').toLowerCase().includes(q)||(p.alt_name||'').toLowerCase().includes(q);
+  });
+  box.innerHTML=filtered.map(p=>`<div class="result preset-item"><div><strong>${esc(p.name)}</strong><small>${esc(p.portion)} (${m}×) · <b>${fmt(p.calories*m)} ${tr("kkal")}</b></small><small class="nutrients">${tr("Karbohidrat")} ${fmt(p.carbs_g*m,1)}g · Protein ${fmt(p.protein_g*m,1)}g · ${tr("Lemak")} ${fmt(p.fat_g*m,1)}g</small></div><button class="btn preset-log-btn" type="button" data-plog="${esc(p.id)}">＋ ${words('Catat','Log')}</button></div>`).join('')||`<p class="sub">${words('Kombo tidak ditemukan.','No matching combo.')}</p>`;
+  box.querySelectorAll('[data-plog]').forEach(btn=>btn.onclick=async()=>{
+   btn.disabled=true;
+   try{
+    const saved=await api('/meals/preset','POST',{
+     request_id:e.request_id+'-'+btn.dataset.plog,
+     preset_id:btn.dataset.plog,
+     meal_type:e.type,
+     logged_date:e.day,
+     multiplier:e.presetMult||1,
+    });
+    close();
+    await e.done(saved);
+    notice(words('Kombo makanan tercatat!','Meal combo logged!'));
+   }catch(ex){notice(ex.message);btn.disabled=false}
+  });
+ };
+
+ $('#preset-q').oninput=ev=>{e.presetQ=ev.target.value;renderList()};
+ $('#preset-cats').querySelectorAll('[data-pcat]').forEach(b=>b.onclick=()=>{
+  e.presetCat=b.dataset.pcat;
+  $('#preset-cats').querySelectorAll('[data-pcat]').forEach(x=>x.classList.toggle('active',x===b));
+  renderList();
+ });
+ $('#entry').querySelectorAll('[data-pmult]').forEach(b=>b.onclick=()=>{
+  e.presetMult=Number(b.dataset.pmult);
+  $('#entry').querySelectorAll('[data-pmult]').forEach(x=>x.classList.toggle('active',x===b));
+  renderList();
+ });
+ ensurePresets().then(items=>{allItems=items;renderList()}).catch(ex=>{if($('#preset-list'))$('#preset-list').innerHTML=`<p class="error">${esc(ex.message)}</p>`});
+}
+
 function quickAddUI(){
  const e=editor;
  $('#entry').innerHTML=`<div class="quick-add-box"><p class="sub">${words('Catat langsung tanpa mencari bahan di katalog — cocok untuk makanan warung atau estimasi cepat.','Log directly without searching the catalog — great for takeout or quick calorie estimates.')}</p>
@@ -362,8 +442,8 @@ $('#modal')?.addEventListener('close',stopBarcodeCam);
 function barcodeUI(){
  stopBarcodeCam();
  const canLive=Boolean(navigator.mediaDevices?.getUserMedia);
- $('#entry').innerHTML=`<p class="sub">${words('Pindai langsung dengan kamera atau ketik 8–14 digit barcode kemasan untuk mengambil nilai gizi dari Open Food Facts.','Scan with your camera or type an 8–14 digit packaged barcode to fetch nutrition from Open Food Facts.')}</p>
- <div class="barcode-row"><input id="barcode-input" inputmode="numeric" maxlength="18" placeholder="Contoh: 8991002101234"><button class="btn" type="button" id="barcode-lookup">${words('Cari','Lookup')}</button></div>
+ $('#entry').innerHTML=`<p class="sub">${words('Pindai langsung dengan kamera atau ketik 8–14 digit barcode kemasan lokal & internasional (Open Food Facts Global + USDA).','Scan with your camera or type an 8–14 digit local or international barcode (Open Food Facts Global + USDA).')}</p>
+ <div class="barcode-row"><input id="barcode-input" inputmode="numeric" maxlength="18" placeholder="8991002101234 / 0049000042566"><button class="btn" type="button" id="barcode-lookup">${words('Cari','Lookup')}</button></div>
  ${canLive?`<div class="actions" style="margin-top:8px"><button class="ghost" type="button" id="barcode-start">📷 ${words('Scan barcode dengan kamera','Scan barcode with camera')}</button></div>
  <div id="barcode-cam-wrap" class="barcode-cam-wrap" hidden><video id="barcode-video" playsinline muted autoplay></video><div class="barcode-guide"></div><button class="ghost" type="button" id="barcode-stop" style="margin-top:8px">${words('Hentikan kamera','Stop camera')}</button></div>`:''}
  <p class="fine" id="barcode-status" role="status"></p><p class="error" role="alert" id="barcode-err"></p><div id="barcode-res"></div>`;
@@ -376,7 +456,7 @@ function barcodeUI(){
   $('#barcode-lookup').disabled=true;
   try{
    const f=await api('/foods/barcode/'+encodeURIComponent(code));
-   box.innerHTML=`<div class="result"><div><strong>${esc(f.name)}</strong><small>Open Food Facts · ${fmt(f.calories)} ${tr("kkal")} per 100 g</small><small class="nutrients">${esc(nutrientText(f))}</small></div><button class="btn" type="button" id="barcode-add">＋ ${tr("Tambah")}</button></div>`;
+   box.innerHTML=`<div class="result"><div><strong>${esc(f.name)}</strong><small>${esc(sources[f.source]||f.source||'Open Food Facts')} · ${fmt(f.calories)} ${tr("kkal")} per 100 g</small><small class="nutrients">${esc(nutrientText(f))}</small></div><button class="btn" type="button" id="barcode-add">＋ ${tr("Tambah")}</button></div>`;
    $('#barcode-add').onclick=()=>{addFood(f);notice(words('Produk ditambahkan ke catatan.','Product added to log.'))};
   }catch(ex){
    err.textContent=ex.message;
@@ -408,7 +488,7 @@ function barcodeUI(){
    return;
   }
   try{
-   const detector=new window.BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e','code_128']});
+   const detector=new window.BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf']});
    barcodeStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
    const video=$('#barcode-video');
    video.srcObject=barcodeStream;
@@ -447,24 +527,26 @@ function photoUI(){
  if((scanProvider==='groq'||scanProvider==='gemini')&&!$('#cloudconsent')?.checked){$('#scanerr').textContent=(tr("Centang persetujuan untuk mengirim foto ini."));return}
  e.locked=true;const btn=$('#scanbtn');btn.disabled=true;btn.textContent=(tr("Menganalisis foto…"));
  const submittedImage=e.image;const form=new FormData();form.set('file',submittedImage,'meal.jpg');form.set('logged_date',e.day);form.set('meal_type',e.type);const hint=$('#photo-hint')?.value?.trim();if(hint)form.set('food_hint',hint);if(scanProvider==='groq'||scanProvider==='gemini'){form.set('share_with_groq','true');form.set('share_with_ai','true');}
- try{const result=await api('/meals/scan','POST',form);if(e===editor&&$('#modal').open)reviewDraft(result,e.done,submittedImage);await e.done()}
+ try{const result=await api('/meals/scan','POST',form);invalidateCatalogCache();if(e===editor&&$('#modal').open)reviewDraft(result,e.done,submittedImage);await e.done()}
  catch(ex){if(e===editor&&$('#scanerr'))$('#scanerr').textContent=ex.message}
  finally{e.locked=false;btn.disabled=false;btn.textContent=(tr("Pindai foto"))}};
 }
 function show(){
  const e=editor,d=e.draft;
  modal(d?(tr("Periksa hasil foto")):(tr("Catat makan")),`${d?photoPanel():''}${select((tr("Waktu makan")),'meal_type',meals,e.type)}
- ${d?("<p class=\"badge\">"+tr("Estimasi Visual AI + Database Gizi")+"</p><p class=\"sub\">"+tr("Periksa setiap bahan dan gramnya. Centang tambahan seperti minyak hanya jika belum tercakup.")+"</p>"):`<div class="tabs tabs-4"><button id="manual" class="${e.tab==='manual'?'active':''}">${words('Cari','Search')}</button><button id="quickTab" class="${e.tab==='quick'?'active':''}">⚡ ${words('Cepat','Quick')}</button><button id="barcodeTab" class="${e.tab==='barcode'?'active':''}">Barcode</button><button id="photoTab" class="${e.tab==='photo'?'active':''}">${words('Foto','Photo')}</button></div>`}
- ${d&&!e.replacing?`<details class="extra-ingredients"><summary>${tr('Tambah bahan dari katalog')}</summary><div id="entry"></div></details>`:'<div id="entry"></div>'}<div id="cart" ${(e.tab==='photo'||e.tab==='quick')&&!d?'hidden':''}><h3 style="margin:15px 0 4px">${tr("Isi catatan")}</h3><div id="basket"></div><p class="error" role="alert" id="saveerr"></p><button class="btn full" id="save">${tr("Simpan catatan")}</button></div>`);
+ ${d?("<p class=\"badge\">"+words("Terverifikasi Database Gizi","Verified Nutrition Database")+"</p><p class=\"sub\">"+tr("Periksa setiap bahan dan gramnya. Centang tambahan seperti minyak hanya jika belum tercakup.")+"</p>"):`<div class="tabs tabs-5"><button id="manual" class="${e.tab==='manual'?'active':''}">${words('Cari','Search')}</button><button id="presetsTab" class="${e.tab==='presets'?'active':''}">🍽 ${words('Kombo','Combos')}</button><button id="quickTab" class="${e.tab==='quick'?'active':''}">⚡ ${words('Cepat','Quick')}</button><button id="barcodeTab" class="${e.tab==='barcode'?'active':''}">Barcode</button><button id="photoTab" class="${e.tab==='photo'?'active':''}">${words('Foto','Photo')}</button></div>`}
+ ${d&&!e.replacing?`<details class="extra-ingredients"><summary>${tr('Tambah bahan dari katalog')}</summary><div id="entry"></div></details>`:'<div id="entry"></div>'}<div id="cart" ${(e.tab==='photo'||e.tab==='quick'||e.tab==='presets')&&!d?'hidden':''}><h3 style="margin:15px 0 4px">${tr("Isi catatan")}</h3><div id="basket"></div><p class="error" role="alert" id="saveerr"></p><button class="btn full" id="save">${tr("Simpan catatan")}</button></div>`);
  if(d){loadSnapshot(e,$('.scan-card'));bindTotalWeight(e,wireBasket)}
  $('[name=meal_type]').onchange=ev=>e.type=ev.target.value;
  if(!d){
   $('#manual').onclick=()=>{stopBarcodeCam();e.tab='manual';show()};
+  $('#presetsTab').onclick=()=>{stopBarcodeCam();e.tab='presets';show()};
   $('#quickTab').onclick=()=>{stopBarcodeCam();e.tab='quick';show()};
   $('#barcodeTab').onclick=()=>{e.tab='barcode';show()};
   $('#photoTab').onclick=()=>{stopBarcodeCam();if(scanProvider==='disabled'){notice((tr("Pemindaian foto belum diaktifkan. Gunakan pencatatan manual.")));return}if(e.rows.length&&!window.confirm((tr("Berpindah ke foto akan memulai catatan baru. Lanjutkan?"))))return;e.rows=[];e.tab='photo';show()};
  }
  if(e.tab==='photo'&&!d)photoUI();
+ else if(e.tab==='presets'&&!d)presetsUI();
  else if(e.tab==='quick'&&!d)quickAddUI();
  else if(e.tab==='barcode'&&!d)barcodeUI();
  else{

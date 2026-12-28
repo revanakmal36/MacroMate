@@ -1,4 +1,4 @@
-"""Shared global food catalog (identical across users) + per-user non-duplicate AI photo estimates."""
+"""Shared global food catalog with strict semantic + nutritional deduplication."""
 import re
 from collections import defaultdict
 
@@ -6,18 +6,121 @@ SOURCE_PRIORITY = {
     "tkpi_kemenkes": 100,
     "usda": 95,
     "myfcd": 85,
-    "openfoodfacts": 75,
+    "openfoodfacts": 78,
     "community_catalog": 65,
     "user_custom": 60,
     "tkpi_estimate": 50,
-    "ai_estimate": 30,
+    "ai_estimate": 20,
+}
+
+# Bilingual synonym map so slightly different Indonesian/English names for the same base ingredient collapse cleanly.
+_CANON_SYNONYMS = {
+    # Proteins
+    "chicken": "ayam", "daging": "", "meat": "", "poultry": "ayam",
+    "breast": "dada", "thigh": "paha", "drumstick": "paha", "wing": "sayap",
+    "beef": "sapi", "steak": "sapi", "fish": "ikan", "salmon": "salmon", "tuna": "tuna",
+    "shrimp": "udang", "prawn": "udang", "squid": "cumi", "calamari": "cumi",
+    "egg": "telur", "eggs": "telur", "whole": "", "utuh": "",
+    "tofu": "tahu", "tempeh": "tempe", "duck": "bebek", "catfish": "lele", "tilapia": "nila",
+    # Carbs & staples
+    "rice": "nasi", "white": "putih", "brown": "merah", "red": "merah",
+    "noodle": "mie", "noodles": "mie", "mi": "mie", "bread": "roti", "toast": "roti",
+    "potato": "kentang", "potatoes": "kentang", "sweet": "manis", "corn": "jagung",
+    "oat": "oats", "oatmeal": "oats", "porridge": "bubur", "congee": "bubur",
+    # Veggies & fruits
+    "spinach": "bayam", "kangkong": "kangkung", "broccoli": "brokoli", "carrot": "wortel",
+    "carrots": "wortel", "cabbage": "kol", "kubis": "kol", "tomato": "tomat", "tomatoes": "tomat",
+    "cucumber": "timun", "ketimun": "timun", "lettuce": "selada", "bean": "kacang", "beans": "kacang",
+    "sprout": "tauge", "sprouts": "tauge", "toge": "tauge", "buncis": "buncis",
+    "banana": "pisang", "apple": "apel", "avocado": "alpukat", "papaya": "pepaya",
+    "mango": "mangga", "orange": "jeruk", "watermelon": "semangka", "melon": "melon",
+    "strawberry": "stroberi", "strawberries": "stroberi", "onion": "bawang", "shallot": "bawang", "shallots": "bawang", "garlic": "bawang",
+    # Cooking methods
+    "fried": "goreng", "deepfried": "goreng", "panfried": "goreng",
+    "boiled": "rebus", "steamed": "kukus", "poached": "rebus",
+    "grilled": "panggang", "roasted": "panggang", "baked": "panggang", "bakar": "panggang",
+    "sauteed": "tumis", "stirfried": "tumis", "stir": "tumis", "oseng": "tumis", "cah": "tumis",
+    "scrambled": "orakarik", "omelette": "dadar", "omelet": "dadar", "ceplok": "goreng",
+    # Dairy & condiments
+    "milk": "susu", "cheese": "keju", "yogurt": "yoghurt", "butter": "mentega",
+    "oil": "minyak", "sauce": "saus", "chili": "sambal", "chilli": "sambal", "cracker": "kerupuk", "crackers": "kerupuk",
+}
+
+_STOPWORDS = {
+    "dan", "dengan", "tanpa", "yang", "di", "ke", "dari", "untuk", "ala", "khas", "bumbu",
+    "matang", "mentah", "segar", "biasa", "polos", "tawar", "utuh", "potong", "iris", "suwir",
+    "porsi", "buah", "butir", "lembar", "sendok", "mangkuk", "piring", "gelas", "masakan",
+    "and", "with", "without", "no", "in", "of", "the", "a", "an", "plain", "fresh", "cooked",
+    "raw", "skinless", "boneless", "style", "homemade", "dish", "food", "serving", "slice", "slices",
+    "only", "prepared", "regular", "original",
 }
 
 
 def normalize_food_name(name: str) -> str:
-    """Normalize a food name for reliable duplicate detection."""
+    """Normalize a food name for basic duplicate detection."""
     cleaned = re.sub(r"[^a-z0-9\s]", " ", (name or "").casefold())
     return " ".join(cleaned.split())
+
+
+def canonical_tokens(name: str) -> set[str]:
+    """Extract canonical ingredient tokens (bilingual-normalized, stopword-stripped)."""
+    raw = re.sub(r"[^a-z0-9\s]", " ", (name or "").casefold()).split()
+    out = set()
+    for tok in raw:
+        if len(tok) < 2 or tok in _STOPWORDS:
+            continue
+        mapped = _CANON_SYNONYMS.get(tok, tok)
+        if mapped and mapped not in _STOPWORDS:
+            out.add(mapped)
+    return out
+
+
+def canonical_key(name: str) -> str:
+    """Order-independent canonical ingredient key."""
+    toks = sorted(canonical_tokens(name))
+    return " ".join(toks) if toks else normalize_food_name(name)
+
+
+def _nutrition_similar(a: dict, b: dict) -> bool:
+    """Check whether two foods have closely matching nutrition per 100 g."""
+    cal_a, cal_b = float(a.get("calories") or 0.0), float(b.get("calories") or 0.0)
+    cal_tol = max(35.0, 0.22 * max(cal_a, cal_b))
+    if abs(cal_a - cal_b) > cal_tol:
+        return False
+    for k in ("carbs_g", "protein_g", "fat_g"):
+        va, vb = float(a.get(k) or 0.0), float(b.get(k) or 0.0)
+        if abs(va - vb) > max(6.0, 0.30 * max(va, vb)):
+            return False
+    return True
+
+
+def is_strict_duplicate(name_a: str, nut_a: dict | None, name_b: str, nut_b: dict | None) -> bool:
+    """
+    Strict semantic + nutritional duplicate test:
+    Returns True if two items represent the same ingredient/dish even when named slightly differently.
+    """
+    na, nb = normalize_food_name(name_a), normalize_food_name(name_b)
+    if not na or not nb:
+        return False
+    if na == nb:
+        return True
+    ka, kb = canonical_key(name_a), canonical_key(name_b)
+    if ka and ka == kb:
+        return True
+    ta, tb = canonical_tokens(name_a), canonical_tokens(name_b)
+    if not ta or not tb:
+        return False
+    inter = ta & tb
+    if not inter:
+        return False
+    jaccard = len(inter) / len(ta | tb)
+    if jaccard >= 0.72:
+        return True
+    # Slightly different naming (e.g. extra descriptor) but same core ingredient + very similar nutrition
+    subset_ratio = len(inter) / min(len(ta), len(tb))
+    if subset_ratio >= 0.85 and jaccard >= 0.55 and nut_a and nut_b and _nutrition_similar(nut_a, nut_b):
+        return True
+    return False
 
 
 def validate_nutrition_plausibility(
@@ -76,13 +179,15 @@ def validity_score(row: dict) -> tuple[float, int, str]:
     return (score, is_global, str(row.get("id", "")))
 
 
-def find_existing_food(c, name: str) -> dict | None:
-    """Find an existing non-AI food in the shared global catalog matching the normalized name."""
-    target = normalize_food_name(name)
-    if not target:
-        return None
-    rows = c.all("SELECT * FROM foods WHERE source != 'ai_estimate'")
-    matches = [r for r in rows if normalize_food_name(r["name"]) == target]
+def find_existing_food(c, name: str, alt_name: str = "", nutrition: dict | None = None) -> dict | None:
+    """Strictly search the shared global catalog for an exact or semantic/near-duplicate match."""
+    rows = c.all("SELECT * FROM foods WHERE created_by_user_id IS NULL")
+    matches = []
+    for r in rows:
+        if is_strict_duplicate(name, nutrition, r["name"], r):
+            matches.append(r)
+        elif alt_name and is_strict_duplicate(alt_name, nutrition, r["name"], r):
+            matches.append(r)
     if not matches:
         return None
     matches.sort(key=validity_score, reverse=True)
@@ -90,82 +195,47 @@ def find_existing_food(c, name: str) -> dict | None:
 
 
 def find_user_ai_estimate(c, user_id: str, name: str) -> dict | None:
-    """Find an existing AI photo estimate for the same user & normalized food name to prevent duplicates."""
-    target = normalize_food_name(name)
-    if not target:
-        return None
-    rows = c.all(
-        "SELECT * FROM foods WHERE source = 'ai_estimate' AND created_by_user_id = ?",
-        (user_id,),
-    )
-    matches = [r for r in rows if normalize_food_name(r["name"]) == target]
-    if not matches:
-        return None
-    matches.sort(key=validity_score, reverse=True)
-    return matches[0]
+    """Legacy wrapper — now checks shared global catalog strictly."""
+    return find_existing_food(c, name)
 
 
 def deduplicate_foods(c) -> dict:
     """
-    1. Promote all non-AI foods to the shared global catalog (created_by_user_id = NULL)
-       so every user sees the exact same catalog.
-    2. Deduplicate global non-AI foods by normalized name, keeping the single most valid entry.
-    3. Keep AI photo estimates (source='ai_estimate') scoped per user (different users may differ),
-       but eliminate duplicate scans of the same menu for the same user (and replace any AI estimate
-       that already has an official global catalog entry).
+    Strict global catalog deduplication:
+    1. Promote all catalog items (including legacy ai_estimate) to shared global catalog (created_by_user_id = NULL)
+       and upgrade legacy 'ai_estimate' labels to 'community_catalog'.
+    2. Merge exact and strict near-duplicate names (e.g. slight wording variants for the same ingredient),
+       keeping only the single highest-authority official entry (TKPI > USDA > MyFCD > OFF > Community).
+    3. Redirect all meal_log_items references to the winning entry and delete duplicates.
     """
-    # Ensure all non-AI catalog items are globally shared across every user.
-    c.run("UPDATE foods SET created_by_user_id=NULL WHERE source!='ai_estimate' AND created_by_user_id IS NOT NULL")
+    c.run("UPDATE foods SET source='community_catalog' WHERE source='ai_estimate'")
+    c.run("UPDATE foods SET created_by_user_id=NULL WHERE created_by_user_id IS NOT NULL")
 
     rows = c.all("SELECT * FROM foods")
-    global_groups: dict[str, list[dict]] = defaultdict(list)
-    ai_groups: dict[tuple[str | None, str], list[dict]] = defaultdict(list)
+    # Sort highest-authority first so official sources always become cluster winners
+    rows.sort(key=validity_score, reverse=True)
 
+    clusters: list[tuple[dict, list[dict]]] = []
     for row in rows:
-        key = normalize_food_name(row["name"])
-        if not key:
-            continue
-        if row["source"] == "ai_estimate":
-            ai_groups[(row["created_by_user_id"], key)].append(row)
-        else:
-            global_groups[key].append(row)
+        placed = False
+        for winner, members in clusters:
+            if is_strict_duplicate(row["name"], row, winner["name"], winner):
+                members.append(row)
+                placed = True
+                break
+        if not placed:
+            clusters.append((row, [row]))
 
     removed = 0
     merged_groups = 0
-    global_winners: dict[str, dict] = {}
-
-    # Deduplicate shared global catalog
-    for key, items in global_groups.items():
-        items.sort(key=validity_score, reverse=True)
-        winner = items[0]
-        global_winners[key] = winner
-        if len(items) > 1:
-            merged_groups += 1
-            for loser in items[1:]:
-                c.run("UPDATE meal_log_items SET food_id=? WHERE food_id=?", (winner["id"], loser["id"]))
-                c.run("DELETE FROM user_hidden_foods WHERE food_id=?", (loser["id"],))
-                c.run("DELETE FROM foods WHERE id=?", (loser["id"],))
-                removed += 1
-
-    # Deduplicate per-user AI photo estimates (keep separate across different users, no duplicates per user)
-    for (uid_owner, key), items in ai_groups.items():
-        if key in global_winners:
-            # Official global catalog already has this food: point history to global entry & remove AI duplicate.
-            winner = global_winners[key]
-            merged_groups += 1
-            for loser in items:
-                c.run("UPDATE meal_log_items SET food_id=? WHERE food_id=?", (winner["id"], loser["id"]))
-                c.run("DELETE FROM user_hidden_foods WHERE food_id=?", (loser["id"],))
-                c.run("DELETE FROM foods WHERE id=?", (loser["id"],))
-                removed += 1
-        elif len(items) > 1:
-            items.sort(key=validity_score, reverse=True)
-            winner = items[0]
-            merged_groups += 1
-            for loser in items[1:]:
-                c.run("UPDATE meal_log_items SET food_id=? WHERE food_id=?", (winner["id"], loser["id"]))
-                c.run("DELETE FROM user_hidden_foods WHERE food_id=?", (loser["id"],))
-                c.run("DELETE FROM foods WHERE id=?", (loser["id"],))
-                removed += 1
+    for winner, members in clusters:
+        if len(members) <= 1:
+            continue
+        merged_groups += 1
+        for loser in members[1:]:
+            c.run("UPDATE meal_log_items SET food_id=? WHERE food_id=?", (winner["id"], loser["id"]))
+            c.run("DELETE FROM user_hidden_foods WHERE food_id=?", (loser["id"],))
+            c.run("DELETE FROM foods WHERE id=?", (loser["id"],))
+            removed += 1
 
     return {"merged_groups": merged_groups, "removed_duplicates": removed}

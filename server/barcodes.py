@@ -1,40 +1,70 @@
-"""Built-in Indonesian packaged food/drink barcode catalog & multi-source Open Food Facts lookup."""
-import re
+"""Built-in Indonesian packaged food/drink barcode catalog & global multi-source barcode lookup (Open Food Facts + USDA FDC)."""
 import httpx
 
 # Curated popular Indonesian packaged foods & beverages (nutrition per 100 g or 100 ml).
-# Automatically checked first before querying external APIs.
+# Checked first for 0 ms instant hit before querying global Open Food Facts & USDA FDC APIs.
 LOCAL_BARCODES: dict[str, dict] = {
+    # Dairy & Plant Milk
     "8998009010101": {"name": "Ultra Milk Full Cream", "calories": 60, "carbs_g": 4.8, "protein_g": 3.2, "fat_g": 3.2, "fiber_g": 0.0},
     "8998009010125": {"name": "Ultra Milk Cokelat", "calories": 76, "carbs_g": 11.2, "protein_g": 3.2, "fat_g": 2.4, "fiber_g": 0.4},
     "8998009010200": {"name": "Ultra Milk Low Fat High Calcium", "calories": 44, "carbs_g": 5.2, "protein_g": 3.2, "fat_g": 1.2, "fiber_g": 0.0},
+    "8998009010156": {"name": "Ultra Milk Stroberi", "calories": 72, "carbs_g": 10.4, "protein_g": 3.2, "fat_g": 2.0, "fiber_g": 0.0},
     "8992696404441": {"name": "Bear Brand Susu Steril", "calories": 63, "carbs_g": 4.7, "protein_g": 3.2, "fat_g": 3.7, "fiber_g": 0.0},
     "8991906101019": {"name": "Yakult Minuman Susu Fermentasi", "calories": 77, "carbs_g": 18.5, "protein_g": 1.5, "fat_g": 0.0, "fiber_g": 0.0},
-    "8996006856026": {"name": "Teh Botol Sosro Original", "calories": 36, "carbs_g": 9.0, "protein_g": 0.0, "fat_g": 0.0, "fiber_g": 0.0},
-    "8996001600269": {"name": "Teh Pucuk Harum Melati", "calories": 32, "carbs_g": 8.0, "protein_g": 0.0, "fat_g": 0.0, "fiber_g": 0.0},
-    "8997035600017": {"name": "Pocari Sweat Minuman Isotonik", "calories": 28, "carbs_g": 6.8, "protein_g": 0.0, "fat_g": 0.0, "fiber_g": 0.0},
-    "8992761136024": {"name": "Hydro Coco Air Kelapa Asli", "calories": 24, "carbs_g": 6.0, "protein_g": 0.0, "fat_g": 0.0, "fiber_g": 0.0},
-    "8992696411227": {"name": "Milo Active-Go UHT", "calories": 78, "carbs_g": 12.2, "protein_g": 2.8, "fat_g": 2.2, "fiber_g": 0.5},
-    "8991002101234": {"name": "Good Day Cappuccino", "calories": 72, "carbs_g": 13.5, "protein_g": 1.2, "fat_g": 1.6, "fiber_g": 0.0},
+    "8992753101015": {"name": "Frisian Flag UHT Full Cream", "calories": 62, "carbs_g": 4.9, "protein_g": 3.1, "fat_g": 3.3, "fiber_g": 0.0},
+    "8992753101022": {"name": "Frisian Flag UHT Cokelat", "calories": 74, "carbs_g": 11.0, "protein_g": 2.7, "fat_g": 2.2, "fiber_g": 0.4},
+    "8997009510014": {"name": "Greenfields Fresh Milk Full Cream", "calories": 64, "carbs_g": 4.8, "protein_g": 3.2, "fat_g": 3.6, "fiber_g": 0.0},
+    "8997009510021": {"name": "Greenfields Fresh Milk Low Fat", "calories": 43, "carbs_g": 4.8, "protein_g": 3.2, "fat_g": 1.2, "fiber_g": 0.0},
+    "8992775001011": {"name": "Diamond UHT Full Cream Milk", "calories": 60, "carbs_g": 4.5, "protein_g": 3.0, "fat_g": 3.5, "fiber_g": 0.0},
     "8993560021116": {"name": "Cimory Yogurt Drink Original", "calories": 76, "carbs_g": 13.6, "protein_g": 2.4, "fat_g": 1.2, "fiber_g": 0.4},
     "8993560021123": {"name": "Cimory Yogurt Drink Strawberry", "calories": 76, "carbs_g": 14.0, "protein_g": 2.4, "fat_g": 1.2, "fiber_g": 0.4},
+    "8993560021130": {"name": "Cimory Yogurt Drink Blueberry", "calories": 76, "carbs_g": 14.0, "protein_g": 2.4, "fat_g": 1.2, "fiber_g": 0.4},
+    "8993560023011": {"name": "Cimory Yogurt Squeeze Original", "calories": 100, "carbs_g": 15.8, "protein_g": 3.3, "fat_g": 2.5, "fiber_g": 0.8},
     "8997236480012": {"name": "Oatside Barista Blend Oat Milk", "calories": 62, "carbs_g": 7.5, "protein_g": 1.0, "fat_g": 3.0, "fiber_g": 0.8},
+    "8997236480029": {"name": "Oatside Chocolate Oat Milk", "calories": 73, "carbs_g": 11.0, "protein_g": 1.4, "fat_g": 2.5, "fiber_g": 1.1},
+    "8851028003018": {"name": "V-Soy Multi-Grain Soy Milk", "calories": 65, "carbs_g": 7.5, "protein_g": 3.5, "fat_g": 2.5, "fiber_g": 1.0},
+    "8992696411227": {"name": "Milo Active-Go UHT", "calories": 78, "carbs_g": 12.2, "protein_g": 2.8, "fat_g": 2.2, "fiber_g": 0.5},
+    # Tea, Coffee, Isotonic & Juices
+    "8996006856026": {"name": "Teh Botol Sosro Original", "calories": 36, "carbs_g": 9.0, "protein_g": 0.0, "fat_g": 0.0, "fiber_g": 0.0},
+    "8996006856019": {"name": "Teh Botol Sosro Tawar", "calories": 0, "carbs_g": 0.0, "protein_g": 0.0, "fat_g": 0.0, "fiber_g": 0.0},
+    "8996001600269": {"name": "Teh Pucuk Harum Melati", "calories": 32, "carbs_g": 8.0, "protein_g": 0.0, "fat_g": 0.0, "fiber_g": 0.0},
+    "8998009010507": {"name": "Teh Kotak Melati", "calories": 36, "carbs_g": 9.0, "protein_g": 0.0, "fat_g": 0.0, "fiber_g": 0.0},
+    "8997035600017": {"name": "Pocari Sweat Minuman Isotonik", "calories": 28, "carbs_g": 6.8, "protein_g": 0.0, "fat_g": 0.0, "fiber_g": 0.0},
+    "8992761136024": {"name": "Hydro Coco Air Kelapa Asli", "calories": 24, "carbs_g": 6.0, "protein_g": 0.0, "fat_g": 0.0, "fiber_g": 0.0},
+    "8991002101234": {"name": "Good Day Cappuccino", "calories": 72, "carbs_g": 13.5, "protein_g": 1.2, "fat_g": 1.6, "fiber_g": 0.0},
+    "8998866107013": {"name": "Golda Coffee Dolce Latte", "calories": 65, "carbs_g": 11.5, "protein_g": 1.0, "fat_g": 1.5, "fiber_g": 0.0},
+    "8992696401013": {"name": "Nescafe Original Kaleng", "calories": 55, "carbs_g": 9.5, "protein_g": 1.2, "fat_g": 1.3, "fiber_g": 0.0},
+    "8999999036249": {"name": "Buavita Jus Jeruk / Mangga", "calories": 48, "carbs_g": 12.0, "protein_g": 0.0, "fat_g": 0.0, "fiber_g": 0.4},
+    "8998866106016": {"name": "Floridina Minuman Jeruk Bulir", "calories": 40, "carbs_g": 10.0, "protein_g": 0.0, "fat_g": 0.0, "fiber_g": 0.3},
+    "8996001600146": {"name": "Le Minerale Air Mineral", "calories": 0, "carbs_g": 0.0, "protein_g": 0.0, "fat_g": 0.0, "fiber_g": 0.0},
+    "8886008101053": {"name": "Aqua Air Mineral", "calories": 0, "carbs_g": 0.0, "protein_g": 0.0, "fat_g": 0.0, "fiber_g": 0.0},
+    # Instant Noodles & Staples
     "089686043204": {"name": "Indomie Mi Goreng Original (kering)", "calories": 470, "carbs_g": 63.5, "protein_g": 9.4, "fat_g": 19.8, "fiber_g": 2.4},
     "89686043204": {"name": "Indomie Mi Goreng Original (kering)", "calories": 470, "carbs_g": 63.5, "protein_g": 9.4, "fat_g": 19.8, "fiber_g": 2.4},
     "8998866200578": {"name": "Indomie Mi Goreng Original (kering)", "calories": 470, "carbs_g": 63.5, "protein_g": 9.4, "fat_g": 19.8, "fiber_g": 2.4},
+    "089686170726": {"name": "Indomie Mi Goreng Rendang (kering)", "calories": 462, "carbs_g": 61.5, "protein_g": 9.9, "fat_g": 19.8, "fiber_g": 2.2},
     "8998866200301": {"name": "Indomie Rasa Soto Mie (kering)", "calories": 443, "carbs_g": 64.3, "protein_g": 10.0, "fat_g": 15.7, "fiber_g": 2.8},
     "8998866200318": {"name": "Indomie Rasa Ayam Bawang (kering)", "calories": 449, "carbs_g": 63.8, "protein_g": 10.1, "fat_g": 17.4, "fiber_g": 2.9},
+    "8998866200011": {"name": "Mie Sedaap Goreng Original (kering)", "calories": 467, "carbs_g": 63.3, "protein_g": 10.0, "fat_g": 18.9, "fiber_g": 2.2},
+    "8998866200028": {"name": "Mie Sedaap Rasa Soto (kering)", "calories": 440, "carbs_g": 62.7, "protein_g": 9.3, "fat_g": 16.0, "fiber_g": 2.7},
+    "8992702000018": {"name": "Sari Roti Tawar Kupas", "calories": 270, "carbs_g": 51.0, "protein_g": 8.5, "fat_g": 3.5, "fiber_g": 2.5},
+    "8992702000100": {"name": "Sari Roti Tawar Gandum", "calories": 258, "carbs_g": 45.0, "protein_g": 9.5, "fat_g": 4.2, "fiber_g": 5.5},
+    "8996001410226": {"name": "Energen Cokelat Sereal (kering)", "calories": 433, "carbs_g": 76.7, "protein_g": 6.7, "fat_g": 10.0, "fiber_g": 3.3},
+    "8888021200012": {"name": "Quaker Instant Oatmeal (kering)", "calories": 371, "carbs_g": 65.7, "protein_g": 14.3, "fat_g": 7.1, "fiber_g": 10.0},
+    # Snacks, Bars & Packaged Protein
+    "8993560028016": {"name": "Kanzler Singles Sosis Original", "calories": 246, "carbs_g": 7.7, "protein_g": 12.3, "fat_g": 18.5, "fiber_g": 0.0},
+    "8993560028023": {"name": "Kanzler Singles Sosis Keju", "calories": 262, "carbs_g": 7.7, "protein_g": 12.3, "fat_g": 20.0, "fiber_g": 0.0},
     "8992802612018": {"name": "Fitbar Chocolate Multigrain", "calories": 409, "carbs_g": 68.2, "protein_g": 9.1, "fat_g": 13.6, "fiber_g": 4.5},
     "8997035601014": {"name": "Soyjoy Strawberry Soy Bar", "calories": 467, "carbs_g": 43.3, "protein_g": 16.7, "fat_g": 26.7, "fiber_g": 10.0},
     "8991001100016": {"name": "SilverQueen Cashew Milk Chocolate", "calories": 554, "carbs_g": 52.3, "protein_g": 9.2, "fat_g": 33.8, "fiber_g": 3.1},
     "8996001301128": {"name": "Beng-Beng Wafer Caramel", "calories": 480, "carbs_g": 64.0, "protein_g": 4.0, "fat_g": 24.0, "fiber_g": 4.0},
-    "8993560028016": {"name": "Kanzler Singles Sosis Original", "calories": 246, "carbs_g": 7.7, "protein_g": 12.3, "fat_g": 18.5, "fiber_g": 0.0},
-    "8992702000018": {"name": "Sari Roti Tawar Kupas", "calories": 270, "carbs_g": 51.0, "protein_g": 8.5, "fat_g": 3.5, "fiber_g": 2.5},
-    "8851028003018": {"name": "V-Soy Multi-Grain Soy Milk", "calories": 65, "carbs_g": 7.5, "protein_g": 3.5, "fat_g": 2.5, "fiber_g": 1.0},
-    "8996001600146": {"name": "Le Minerale Air Mineral", "calories": 0, "carbs_g": 0.0, "protein_g": 0.0, "fat_g": 0.0, "fiber_g": 0.0},
-    "8886008101053": {"name": "Aqua Air Mineral", "calories": 0, "carbs_g": 0.0, "protein_g": 0.0, "fat_g": 0.0, "fiber_g": 0.0},
-    "8996001410226": {"name": "Energen Cokelat Sereal (kering)", "calories": 433, "carbs_g": 76.7, "protein_g": 6.7, "fat_g": 10.0, "fiber_g": 3.3},
-    "8888021200012": {"name": "Quaker Instant Oatmeal (kering)", "calories": 371, "carbs_g": 65.7, "protein_g": 14.3, "fat_g": 7.1, "fiber_g": 10.0},
+    "8996001300114": {"name": "Roma Biskuit Kelapa", "calories": 481, "carbs_g": 70.4, "protein_g": 7.4, "fat_g": 18.5, "fiber_g": 3.7},
+    "089686598209": {"name": "Chitato Keripik Kentang Sapi Panggang", "calories": 533, "carbs_g": 53.3, "protein_g": 6.7, "fat_g": 33.3, "fiber_g": 3.3},
+    "089686599015": {"name": "Qtela Keripik Singkong Original", "calories": 500, "carbs_g": 65.0, "protein_g": 3.3, "fat_g": 25.0, "fiber_g": 3.3},
+    "8992775710012": {"name": "Kacang Garuda Kacang Atom / Kulit", "calories": 550, "carbs_g": 25.0, "protein_g": 25.0, "fat_g": 40.0, "fiber_g": 8.0},
+    "7622300336738": {"name": "Oreo Biskuit Sandwich Vanilla", "calories": 474, "carbs_g": 71.1, "protein_g": 5.3, "fat_g": 18.4, "fiber_g": 2.6},
+    "8993175535885": {"name": "Nabati Richeese Wafer Keju", "calories": 500, "carbs_g": 65.0, "protein_g": 5.0, "fat_g": 25.0, "fiber_g": 2.0},
+    "8992760221011": {"name": "Tango Wafer Cokelat", "calories": 500, "carbs_g": 65.0, "protein_g": 5.0, "fat_g": 25.0, "fiber_g": 2.5},
 }
 
 
@@ -47,6 +77,18 @@ def _clamp(val, hi: float) -> float:
         return 0.0
 
 
+def _barcode_variants(clean_code: str) -> list[str]:
+    """Generate global UPC-A / EAN-13 equivalent variants so US, EU, JP, KR, and ID barcodes all hit."""
+    variants = [clean_code]
+    if len(clean_code) == 12:
+        variants.append("0" + clean_code)
+    elif len(clean_code) == 13 and clean_code.startswith("0"):
+        variants.append(clean_code[1:])
+    elif len(clean_code) == 14 and clean_code.startswith("0"):
+        variants.append(clean_code[1:])
+    return list(dict.fromkeys(variants))
+
+
 def _parse_off_product(prod: dict, code: str) -> dict | None:
     nut = prod.get("nutriments") or {}
     kcal = nut.get("energy-kcal_100g")
@@ -56,7 +98,6 @@ def _parse_off_product(prod: dict, code: str) -> dict | None:
         except (TypeError, ValueError):
             kcal = None
     if kcal is None:
-        # Estimate from macros if calories missing but macros present
         c_val = _clamp(nut.get("carbohydrates_100g"), 100.0)
         p_val = _clamp(nut.get("proteins_100g"), 100.0)
         f_val = _clamp(nut.get("fat_100g"), 100.0)
@@ -64,7 +105,12 @@ def _parse_off_product(prod: dict, code: str) -> dict | None:
             kcal = round(4.0 * c_val + 4.0 * p_val + 9.0 * f_val, 1)
         else:
             return None
-    name_raw = (prod.get("product_name_id") or prod.get("product_name") or "").strip()
+    name_raw = (
+        prod.get("product_name_id")
+        or prod.get("product_name_en")
+        or prod.get("product_name")
+        or ""
+    ).strip()
     if not name_raw:
         return None
     brand = (prod.get("brands") or "").split(",")[0].strip()
@@ -80,30 +126,115 @@ def _parse_off_product(prod: dict, code: str) -> dict | None:
     }
 
 
+def _parse_usda_branded(food: dict) -> dict | None:
+    name_raw = (food.get("description") or "").strip().title()
+    if not name_raw:
+        return None
+    brand = (food.get("brandOwner") or food.get("brandName") or "").strip().title()
+    full_name = f"{name_raw} ({brand})" if brand and brand.lower() not in name_raw.lower() else name_raw
+    nut_map = {}
+    for n in food.get("foodNutrients") or []:
+        num = str(n.get("nutrientNumber") or "")
+        val = n.get("value")
+        if val is not None:
+            nut_map[num] = float(val)
+    kcal = nut_map.get("208")
+    carbs = nut_map.get("205", 0.0)
+    prot = nut_map.get("203", 0.0)
+    fat = nut_map.get("204", 0.0)
+    fiber = nut_map.get("291")
+    if kcal is None:
+        if carbs + prot + fat > 0:
+            kcal = round(4.0 * carbs + 4.0 * prot + 9.0 * fat, 1)
+        else:
+            return None
+    return {
+        "name": full_name[:100],
+        "calories": _clamp(kcal, 1000.0),
+        "carbs_g": _clamp(carbs, 100.0),
+        "protein_g": _clamp(prot, 100.0),
+        "fat_g": _clamp(fat, 100.0),
+        "fiber_g": None if fiber is None else _clamp(fiber, 100.0),
+    }
+
+
 async def fetch_barcode_external(clean_code: str) -> dict | None:
-    """Query multiple Open Food Facts endpoints (world v2 + Indonesia v0 + mirror) for maximum hit rate."""
-    if clean_code in LOCAL_BARCODES:
-        return dict(LOCAL_BARCODES[clean_code])
+    """Global barcode lookup: local ID cache -> multi-region Open Food Facts (World/ID/US/UK) -> USDA FDC Branded."""
+    variants = _barcode_variants(clean_code)
+    for code in variants:
+        if code in LOCAL_BARCODES:
+            return dict(LOCAL_BARCODES[code])
 
-    endpoints = [
-        f"https://world.openfoodfacts.org/api/v2/product/{clean_code}.json",
-        f"https://id.openfoodfacts.org/api/v0/product/{clean_code}.json",
-        f"https://world.openfoodfacts.net/api/v2/product/{clean_code}.json",
-    ]
-    headers = {"User-Agent": "MacroMate/3.0 (nutrition-journal)"}
-    params = {"fields": "product_name,product_name_id,brands,nutriments"}
+    headers = {"User-Agent": "MacroMate/3.7 (global-nutrition-journal)"}
+    params = {"fields": "product_name,product_name_id,product_name_en,brands,nutriments"}
 
-    async with httpx.AsyncClient(timeout=httpx.Timeout(10, connect=4)) as client:
-        for url in endpoints:
-            try:
-                res = await client.get(url, params=params, headers=headers)
-                if res.status_code == 404 or not res.is_success:
+    async with httpx.AsyncClient(timeout=httpx.Timeout(9, connect=3.5)) as client:
+        for code in variants:
+            endpoints = [
+                f"https://world.openfoodfacts.org/api/v2/product/{code}.json",
+                f"https://id.openfoodfacts.org/api/v0/product/{code}.json",
+                f"https://us.openfoodfacts.org/api/v2/product/{code}.json",
+                f"https://world.openfoodfacts.net/api/v2/product/{code}.json",
+            ]
+            for url in endpoints:
+                try:
+                    res = await client.get(url, params=params, headers=headers)
+                    if res.status_code == 404 or not res.is_success:
+                        continue
+                    payload = res.json()
+                    if payload.get("status") == 1 and payload.get("product"):
+                        parsed = _parse_off_product(payload["product"], code)
+                        if parsed:
+                            return parsed
+                except (httpx.HTTPError, ValueError):
                     continue
-                payload = res.json()
-                if payload.get("status") == 1 and payload.get("product"):
-                    parsed = _parse_off_product(payload["product"], clean_code)
-                    if parsed:
-                        return parsed
+
+        # Global fallback: USDA FoodData Central Branded Foods (for US/international UPCs)
+        for code in variants:
+            try:
+                res = await client.get(
+                    "https://api.nal.usda.gov/fdc/v1/foods/search",
+                    params={"query": code, "dataType": "Branded", "pageSize": 1, "api_key": "DEMO_KEY"},
+                    headers=headers,
+                )
+                if res.is_success:
+                    foods = (res.json().get("foods") or [])
+                    if foods:
+                        parsed = _parse_usda_branded(foods[0])
+                        if parsed:
+                            parsed["source_override"] = "usda"
+                            return parsed
             except (httpx.HTTPError, ValueError):
                 continue
+    return None
+
+
+async def search_official_off(query: str) -> dict | None:
+    """Fast lookup on Open Food Facts Global for verifying nutrition of scanned foods not in TKPI/USDA."""
+    term = (query or "").strip()
+    if len(term) < 3:
+        return None
+    headers = {"User-Agent": "MacroMate/3.7 (global-nutrition-journal)"}
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(4.5, connect=2.0)) as client:
+            res = await client.get(
+                "https://world.openfoodfacts.org/cgi/search.pl",
+                params={
+                    "search_terms": term,
+                    "search_simple": 1,
+                    "action": "process",
+                    "json": 1,
+                    "page_size": 3,
+                    "fields": "product_name,product_name_id,product_name_en,brands,nutriments",
+                },
+                headers=headers,
+            )
+            if not res.is_success:
+                return None
+            for prod in res.json().get("products") or []:
+                parsed = _parse_off_product(prod, "")
+                if parsed and parsed["calories"] > 0:
+                    return parsed
+    except (httpx.HTTPError, ValueError):
+        return None
     return None

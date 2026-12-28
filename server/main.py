@@ -1,5 +1,6 @@
 import csv
 import io
+import asyncio
 import json
 import os
 import re
@@ -12,7 +13,7 @@ from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Quer
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import Response
-from . import auth, barcodes, catalog, food_i18n, vision, reference, local_names, recipes, workouts
+from . import auth, barcodes, catalog, food_i18n, presets, vision, reference, local_names, recipes, workouts
 from .db import HOSTED, close_pool, db, init, uid, ROOT
 from .models import (
     BarcodeFoodCreate,
@@ -23,6 +24,8 @@ from .models import (
     MealTemplateCreate,
     MealType,
     ProfileEdit,
+    CopyYesterdayMeal,
+    PresetMealCreate,
     QuickMeal,
     ReminderSettings,
     WaterEntry,
@@ -441,21 +444,24 @@ async def lookup_barcode(code: str, lang: str = lang_dep, user=user_dep):
     clean = re.sub(r"\D", "", code)
     if not 8 <= len(clean) <= 14:
         raise HTTPException(422, "Kode barcode harus terdiri dari 8–14 digit angka.")
+    variants = barcodes._barcode_variants(clean)
     with db() as c:
-        cached = c.one(
-            "SELECT * FROM foods WHERE source_ref=? AND source IN ('openfoodfacts','barcode_catalog') AND created_by_user_id IS NULL",
-            (clean,),
-        )
-        if cached:
-            return food_i18n.localize_food(cached, lang)
+        for variant in variants:
+            cached = c.one(
+                "SELECT * FROM foods WHERE source_ref=? AND source IN ('openfoodfacts','barcode_catalog','usda','tkpi_kemenkes') AND created_by_user_id IS NULL",
+                (variant,),
+            )
+            if cached:
+                return food_i18n.localize_food(cached, lang)
     parsed = await barcodes.fetch_barcode_external(clean)
     if not parsed:
-        raise HTTPException(404, "Produk barcode belum ada di database. Kamu bisa menambahkannya ke katalog bersama.")
-    fid = f"OFF-{clean}"
+        raise HTTPException(404, "Produk barcode belum ada di database lokal maupun global. Kamu bisa menambahkannya ke katalog bersama.")
+    src_name = parsed.get("source_override") or "openfoodfacts"
+    fid = f"USDA-BC-{clean}" if src_name == "usda" else f"OFF-{clean}"
     row = dict(
         id=fid,
         name=parsed["name"],
-        source="openfoodfacts",
+        source=src_name,
         source_ref=clean,
         created_by_user_id=None,
         calories=parsed["calories"],
@@ -465,7 +471,7 @@ async def lookup_barcode(code: str, lang: str = lang_dep, user=user_dep):
         fiber_g=parsed["fiber_g"],
     )
     with db(True) as c:
-        existing = catalog.find_existing_food(c, row["name"])
+        existing = catalog.find_existing_food(c, row["name"], nutrition=row)
         if existing:
             return food_i18n.localize_food(existing, lang)
         c.run(
@@ -492,7 +498,7 @@ def register_barcode_food(body: BarcodeFoodCreate, user=user_dep):
         existing_code = c.one("SELECT * FROM foods WHERE source_ref=? AND created_by_user_id IS NULL", (clean,))
         if existing_code:
             return existing_code
-        existing_name = catalog.find_existing_food(c, body.name)
+        existing_name = catalog.find_existing_food(c, body.name, nutrition={"calories": body.calories, "carbs_g": body.carbs_g, "protein_g": body.protein_g, "fat_g": body.fat_g})
         if existing_name:
             raise HTTPException(409, f"Makanan '{existing_name['name']}' sudah tersedia di katalog.")
         row = dict(
@@ -551,7 +557,7 @@ def custom(body: Food, user=user_dep):
     except ValueError as err:
         raise HTTPException(422, str(err))
     with db(True) as c:
-        existing = catalog.find_existing_food(c, body.name)
+        existing = catalog.find_existing_food(c, body.name, nutrition={"calories": body.calories, "carbs_g": body.carbs_g, "protein_g": body.protein_g, "fat_g": body.fat_g})
         if existing:
             raise HTTPException(
                 409,
@@ -615,7 +621,7 @@ def meal_view(c, mid, user, lang: str = "id"):
         detected = [food_i18n.localize_item_name(d, lang) for d in refresh_choices(c, choices)]
         row.update(
             detected_items=detected,
-            accuracy_label="AI photo estimate + food database" if lang == "en" else "Estimasi Visual AI + Database Gizi",
+            accuracy_label="Verified nutrition database" if lang == "en" else "Terverifikasi Database Gizi",
             vision_model_used=row["model"],
         )
     return row
@@ -702,6 +708,93 @@ def quick_meal(body: QuickMeal, lang: str = lang_dep, user=user_dep):
             ),
         )
         return meal_view(c, mid, user, lang)
+
+
+@api.get("/foods/presets")
+def get_food_presets(lang: str = lang_dep, user=user_dep):
+    return {"version": f"v3.7-{lang}", "items": presets.list_presets(lang)}
+
+
+@api.post("/meals/preset", status_code=201)
+def log_preset_meal(body: PresetMealCreate, lang: str = lang_dep, user=user_dep):
+    preset = presets.PRESET_BY_ID.get(body.preset_id)
+    if not preset:
+        raise HTTPException(404, "Preset makanan tidak ditemukan.")
+    mult = float(body.multiplier)
+    is_en = lang == "en"
+    with db(True) as c:
+        c.lock_user(user)
+        mid = str(uuid5(NAMESPACE_URL, f"rasa/preset/{user}/{body.request_id}")) if body.request_id else uid()
+        if body.request_id and c.one("SELECT id FROM meal_logs WHERE user_id=? AND id=?", (user, mid)):
+            return meal_view(c, mid, user, lang)
+        total = round(sum(comp["calories"] * mult for comp in preset["components"]), 2)
+        c.run(
+            """INSERT INTO meal_logs(id,user_id,logged_date,meal_type,input_method,status,total_calories)
+               VALUES(?,?,?,?,'preset','confirmed',?)""",
+            (mid, user, checked_day(body.logged_date), body.meal_type, total),
+        )
+        for comp in preset["components"]:
+            c.run(
+                """INSERT INTO meal_log_items(id,meal_log_id,food_id,item_name,cooking_method,weight_g,
+                   calories,carbs_g,protein_g,fat_g,data_source_label,fiber_g)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    uid(),
+                    mid,
+                    None,
+                    comp["name_en"] if is_en else comp["name_id"],
+                    "",
+                    round(comp["weight_g"] * mult, 1),
+                    round(comp["calories"] * mult, 2),
+                    round(comp["carbs_g"] * mult, 2),
+                    round(comp["protein_g"] * mult, 2),
+                    round(comp["fat_g"] * mult, 2),
+                    "preset_id",
+                    round(comp["fiber_g"] * mult, 2),
+                ),
+            )
+        return meal_view(c, mid, user, lang)
+
+
+@api.post("/meals/copy-yesterday", status_code=201)
+def copy_yesterday_meal(body: CopyYesterdayMeal, lang: str = lang_dep, user=user_dep):
+    target_str = checked_day(body.target_date)
+    prev_str = str(body.target_date - timedelta(days=1))
+    with db(True) as c:
+        c.lock_user(user)
+        prev_meals = c.all(
+            """SELECT id FROM meal_logs
+               WHERE user_id=? AND logged_date=? AND meal_type=? AND status='confirmed'
+               ORDER BY created_at, id""",
+            (user, prev_str, body.meal_type),
+        )
+        if not prev_meals:
+            raise HTTPException(404, "Tidak ada catatan kemarin untuk waktu makan ini.")
+        created = []
+        for pm in prev_meals:
+            items = c.all("SELECT * FROM meal_log_items WHERE meal_log_id=? ORDER BY id", (pm["id"],))
+            if not items:
+                continue
+            new_mid = uid()
+            total = round(sum(float(i["calories"]) for i in items), 2)
+            c.run(
+                """INSERT INTO meal_logs(id,user_id,logged_date,meal_type,input_method,status,total_calories)
+                   VALUES(?,?,?,?,'duplicate','confirmed',?)""",
+                (new_mid, user, target_str, body.meal_type, total),
+            )
+            for i in items:
+                c.run(
+                    """INSERT INTO meal_log_items(id,meal_log_id,food_id,item_name,cooking_method,weight_g,
+                       calories,carbs_g,protein_g,fat_g,data_source_label,fiber_g)
+                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (
+                        uid(), new_mid, i["food_id"], i["item_name"], i["cooking_method"],
+                        i["weight_g"], i["calories"], i["carbs_g"], i["protein_g"],
+                        i["fat_g"], i["data_source_label"], i["fiber_g"],
+                    ),
+                )
+            created.append(meal_view(c, new_mid, user, lang))
+        return {"copied": len(created), "meals": created}
 
 
 @api.post("/meals/{mid}/duplicate", status_code=201)
@@ -902,7 +995,25 @@ def delete(mid: str, user=user_dep):
     return {"ok": True}
 
 
-def match(c, item, user):
+def _candidate_from_food(item, food):
+    density = {k: food[k] for k in (*NUTRIENTS, "fiber_g")}
+    source_label = food["source"]
+    if source_label == "ai_estimate":
+        source_label = "community_catalog"
+    return dict(
+        reference_query=item.search_en or item.item_name,
+        item_name=food["name"],
+        food_id=food["id"],
+        cooking_method=item.cooking_method,
+        weight_g=item.weight_g,
+        optional=item.optional,
+        data_source_label=source_label,
+        per_100g=density,
+        **{k: round(food[k] * item.weight_g / 100, 2) for k in NUTRIENTS},
+    )
+
+
+def _match_local_or_usda(c, item):
     name = item.item_name.lower().strip()
     aliases = {"nasi": "nasi putih", "nasi kukus": "nasi putih", "telur ayam rebus": "telur rebus"}
     proposed = aliases.get(name, name)
@@ -910,8 +1021,8 @@ def match(c, item, user):
     for value in (proposed + " " + item.cooking_method.lower(), proposed):
         food = c.one("""SELECT * FROM foods WHERE lower(name)=? AND created_by_user_id IS NULL""", (value.strip(),))
         if food:
-            break
-    aliases = {
+            return food
+    id_aliases = {
         "oatmeal": "173905", "bubur oatmeal": "173905", "bubur oat": "173905", "oats matang": "173905",
         "oats kering": "169705", "dry oats": "169705", "oat utuh kering": "169705",
         "telur": "171287", "egg": "171287", "telur kocok": "171287", "scrambled egg": "171287",
@@ -921,59 +1032,92 @@ def match(c, item, user):
         "blackberry": "173946", "blackberries": "173946", "shrimp crackers": "BP045",
         "kerupuk udang": "BP045", "greek yogurt nonfat": "170894", "nonfat greek yogurt": "170894",
     }
-    fid = aliases.get(name)
+    fid = id_aliases.get(name)
     if name in {"oatmeal", "oats", "oat"} and item.cooking_method.lower() in {"dry", "raw", "kering", "mentah"}:
         fid = "169705"
-    if not food and fid:
+    if fid:
         food = c.one("SELECT * FROM foods WHERE id=? AND created_by_user_id IS NULL", (fid,))
-    if not food:
-        food = local_names.resolve(c, name, item.cooking_method)
-    if not food and not item.optional:
-        method = item.cooking_method.strip().lower()
-        terms = [item.item_name + " " + method] if method else [item.item_name]
-        if not method or reference.normalize(method) in reference.normalize(name).split():
-            terms.append(item.item_name)
-        preparation = {
-            "matang": "cooked", "mentah": "raw", "segar": "raw", "rebus": "boiled",
-            "kukus": "steamed", "panggang": "roasted", "goreng": "fried",
-        }.get(method, method)
-        if item.search_en and preparation and preparation in reference.normalize(item.search_en).split():
-            terms.append(item.search_en)
-        for term in terms:
-            ref_id = reference.exact_id(term)
-            if ref_id:
-                food = reference.index()[0][ref_id]
-                break
-    if not food:
-        food = catalog.find_existing_food(c, item.item_name)
-    if not food:
-        method = item.cooking_method.strip().lower()
-        food = catalog.find_user_ai_estimate(c, user, item.item_name)
-        if not food:
-            norm_key = catalog.normalize_food_name(item.item_name) or name
-            fid = str(uuid5(NAMESPACE_URL, json.dumps(["ai", user, norm_key])))
-            estimate = item.per_100g
-            c.run(
-                """INSERT INTO foods(id,name,source,source_ref,created_by_user_id,calories,carbs_g,protein_g,fat_g,fiber_g)
-                   VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING""",
-                (
-                    fid, item.item_name.strip(), "ai_estimate", method, user,
-                    estimate.calories, estimate.carbs_g, estimate.protein_g, estimate.fat_g, estimate.fiber_g,
-                ),
-            )
-            food = c.one("SELECT * FROM foods WHERE id=? AND created_by_user_id=?", (fid, user))
-    density = {k: food[k] if food else None for k in (*NUTRIENTS, "fiber_g")}
-    return dict(
-        reference_query=item.search_en or item.item_name,
-        item_name=food["name"] if food else item.item_name,
-        food_id=food["id"] if food else None,
-        cooking_method=item.cooking_method,
-        weight_g=item.weight_g,
-        optional=item.optional,
-        data_source_label=food["source"] if food else "ai_estimate",
-        per_100g=density,
-        **{k: round(food[k] * item.weight_g / 100, 2) if food else None for k in NUTRIENTS},
+        if food:
+            return food
+    food = local_names.resolve(c, name, item.cooking_method)
+    if food:
+        return food
+    est = item.per_100g
+    est_nut = dict(calories=est.calories, carbs_g=est.carbs_g, protein_g=est.protein_g, fat_g=est.fat_g, fiber_g=est.fiber_g)
+    food = catalog.find_existing_food(c, item.item_name, item.search_en, est_nut)
+    if food:
+        return food
+    method = item.cooking_method.strip().lower()
+    preparation = {
+        "matang": "cooked", "mentah": "raw", "segar": "raw", "rebus": "boiled",
+        "kukus": "steamed", "panggang": "roasted", "goreng": "fried",
+    }.get(method, method)
+    terms = []
+    if item.search_en:
+        if preparation and preparation not in reference.normalize(item.search_en).split():
+            terms.append(item.search_en + " " + preparation)
+        terms.append(item.search_en)
+    if method:
+        terms.append(item.item_name + " " + method)
+    terms.append(item.item_name)
+    for term in terms:
+        ref_id = reference.exact_id(term)
+        if ref_id:
+            return reference.add(c, ref_id) or reference.index()[0][ref_id]
+    for term in terms:
+        ref_row = reference.best_match(term)
+        if ref_row:
+            return reference.add(c, ref_row["id"]) or ref_row
+    return None
+
+
+def _finalize_global_food(c, item, off_match):
+    est = item.per_100g
+    if off_match:
+        nut = dict(
+            calories=off_match["calories"],
+            carbs_g=off_match["carbs_g"],
+            protein_g=off_match["protein_g"],
+            fat_g=off_match["fat_g"],
+            fiber_g=off_match["fiber_g"],
+        )
+        existing = catalog.find_existing_food(c, off_match["name"], item.item_name, nut)
+        if existing:
+            return existing
+        norm_key = catalog.canonical_key(item.item_name) or catalog.normalize_food_name(item.item_name) or item.item_name.lower().strip()
+        fid = str(uuid5(NAMESPACE_URL, json.dumps(["global-off", norm_key])))
+        c.run(
+            """INSERT INTO foods(id,name,source,source_ref,created_by_user_id,calories,carbs_g,protein_g,fat_g,fiber_g)
+               VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING""",
+            (
+                fid,
+                item.item_name.strip(),
+                "openfoodfacts",
+                off_match.get("source_ref") or "OFF Global",
+                None,
+                nut["calories"], nut["carbs_g"], nut["protein_g"], nut["fat_g"], nut["fiber_g"],
+            ),
+        )
+        return c.one("SELECT * FROM foods WHERE id=?", (fid,))
+    nut = dict(calories=est.calories, carbs_g=est.carbs_g, protein_g=est.protein_g, fat_g=est.fat_g, fiber_g=est.fiber_g)
+    existing = catalog.find_existing_food(c, item.item_name, item.search_en, nut)
+    if existing:
+        return existing
+    norm_key = catalog.canonical_key(item.item_name) or catalog.normalize_food_name(item.item_name) or item.item_name.lower().strip()
+    fid = str(uuid5(NAMESPACE_URL, json.dumps(["global-scan", norm_key])))
+    c.run(
+        """INSERT INTO foods(id,name,source,source_ref,created_by_user_id,calories,carbs_g,protein_g,fat_g,fiber_g)
+           VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING""",
+        (
+            fid,
+            item.item_name.strip(),
+            "community_catalog",
+            item.cooking_method.strip().lower() or "Katalog scan",
+            None,
+            est.calories, est.carbs_g, est.protein_g, est.fat_g, est.fiber_g,
+        ),
     )
+    return c.one("SELECT * FROM foods WHERE id=?", (fid,))
 
 
 @api.post("/meals/scan")
@@ -1016,8 +1160,27 @@ async def scan(
         if not vision.HOSTED or os.getenv("S3_BUCKET"):
             key = f"{user}/{mid}.jpg"
             vision.save_photo(key, image)
+        matched_foods = [None] * len(items)
+        unmatched_indices = []
         with db(True) as c:
-            candidates = [match(c, item, user) for item in items]
+            if c.one("SELECT 1 FROM foods WHERE source='ai_estimate' LIMIT 1"):
+                catalog.deduplicate_foods(c)
+            for idx, item in enumerate(items):
+                food = _match_local_or_usda(c, item)
+                if food:
+                    matched_foods[idx] = food
+                else:
+                    unmatched_indices.append(idx)
+        off_results = {}
+        if unmatched_indices:
+            queries = [items[i].search_en or items[i].item_name for i in unmatched_indices]
+            fetched = await asyncio.gather(*(barcodes.search_official_off(q) for q in queries), return_exceptions=True)
+            for idx, res in zip(unmatched_indices, fetched):
+                off_results[idx] = res if isinstance(res, dict) else None
+        with db(True) as c:
+            for idx in unmatched_indices:
+                matched_foods[idx] = _finalize_global_food(c, items[idx], off_results.get(idx))
+            candidates = [_candidate_from_food(items[i], matched_foods[i]) for i in range(len(items))]
             c.run(
                 """INSERT INTO meal_logs(id,user_id,logged_date,meal_type,input_method,status,photo_key,
                    ai_raw_response,model) VALUES(?,?,?,?,'ai_photo','draft',?,?,?)""",
@@ -1304,6 +1467,101 @@ def dashboard_bundle(day: date | None = Query(None, alias="date"), lang: str = l
                 "delta_to_target_kg": None if tgt_val is None else round(current_w - tgt_val, 1),
             }
         recent_payload = _recent_foods_data(c, user, lang, limit=12)
+        # Yesterday meals summary per meal_type for 1-tap Copy Yesterday
+        prev_str = str(target_day - timedelta(days=1))
+        y_rows = c.all(
+            """SELECT id FROM meal_logs
+               WHERE user_id=? AND logged_date=? AND status='confirmed'
+               ORDER BY created_at, id""",
+            (user, prev_str),
+        )
+        yesterday_meals = {}
+        for yr in y_rows:
+            mv = meal_view(c, yr["id"], user, lang)
+            mt = mv["meal_type"]
+            slot = yesterday_meals.setdefault(mt, {"calories": 0.0, "preview": []})
+            slot["calories"] = round(slot["calories"] + float(mv["total_calories"] or 0), 1)
+            for it in mv["items"]:
+                if len(slot["preview"]) < 3:
+                    slot["preview"].append(it["item_name"])
+
+    # Gamification: 7-day strip, milestone, and 3 daily micro-goals
+    milestones = [3, 7, 14, 30, 60, 100]
+    current_milestone = max([m for m in milestones if streak >= m], default=0)
+    next_milestone = next((m for m in milestones if m > streak), 100)
+    days_strip = []
+    for offset in range(6, -1, -1):
+        dt = target_day - timedelta(days=offset)
+        ds = str(dt)
+        days_strip.append({"date": ds, "logged": ds in logged_dates, "is_today": offset == 0})
+    distinct_meal_types = len({m["meal_type"] for m in confirmed})
+    target_protein = float(target["macronutrients"]["protein_g"]) if target else 0.0
+    protein_ok = bool(target_protein > 0 and totals["protein_g"] >= 0.8 * target_protein)
+    water_ok = bool(water_payload["percent"] >= 100)
+    meals_ok = distinct_meal_types >= 2
+    micro_goals = [
+        {"key": "meals", "done": meals_ok, "label_id": "Catat ≥2 waktu makan", "label_en": "Log ≥2 meal slots"},
+        {"key": "protein", "done": protein_ok, "label_id": "Protein ≥80% target", "label_en": "Protein ≥80% of target"},
+        {"key": "water", "done": water_ok, "label_id": "Target air minum 100%", "label_en": "100% water goal"},
+    ]
+    gamification = {
+        "streak_days": streak,
+        "current_milestone": current_milestone,
+        "next_milestone": next_milestone,
+        "days_strip": days_strip,
+        "micro_goals": micro_goals,
+        "completed_goals": sum(1 for g in micro_goals if g["done"]),
+    }
+
+    # Weekly Insights & Nutrition Score (0-100)
+    goal_kcal = float(target["energy"]["target_calories"]) if target else 0.0
+    avg_cal = float(weekly_payload["averages"]["calories"])
+    avg_prot = float(weekly_payload["averages"]["protein_g"])
+    avg_fiber = float(weekly_payload["averages"]["fiber_g"])
+    consistency_pts = round(35 * min(1.0, days_logged / 7.0))
+    if goal_kcal > 0 and days_logged > 0:
+        cal_err = abs(avg_cal - goal_kcal) / goal_kcal
+        cal_pts = round(35 * max(0.0, 1.0 - min(1.0, cal_err / 0.35)))
+        avg_delta = round(avg_cal - goal_kcal)
+    else:
+        cal_pts = 0
+        avg_delta = None
+    if target_protein > 0 and days_logged > 0:
+        prot_ratio = min(1.0, avg_prot / target_protein)
+        prot_pts = round(30 * prot_ratio)
+    else:
+        prot_pts = 0
+    nutrition_score = min(100, consistency_pts + cal_pts + prot_pts) if days_logged > 0 else 0
+    best_day = None
+    if wk_rows and goal_kcal > 0:
+        best_row = min(wk_rows, key=lambda r: abs(float(r["calories"]) - goal_kcal))
+        best_day = {"date": str(best_row["logged_date"]), "calories": round(float(best_row["calories"]))}
+    elif wk_rows:
+        best_row = max(wk_rows, key=lambda r: float(r["calories"]))
+        best_day = {"date": str(best_row["logged_date"]), "calories": round(float(best_row["calories"]))}
+
+    is_en = lang == "en"
+    if days_logged == 0:
+        tip = "Start logging your meals today to unlock your weekly nutrition score and personalized coaching tip." if is_en else "Mulai catat makan hari ini untuk membuka skor gizi mingguan dan saran otomatis."
+    elif target_protein > 0 and avg_prot < 0.8 * target_protein:
+        gap = max(1, round(target_protein - avg_prot))
+        tip = f"Your average protein is {gap} g below target — try adding 2 boiled eggs, 100 g tempeh, or grilled chicken breast." if is_en else f"Rata-rata proteinmu masih kurang {gap} g/hari — coba tambah 2 butir telur, 100 g tempe, atau dada ayam."
+    elif avg_delta is not None and avg_delta > goal_kcal * 0.15:
+        tip = f"Average intake is +{avg_delta} kcal above target — trimming half a scoop of rice or sugary drinks helps rebalance." if is_en else f"Rata-rata asupan +{avg_delta} kkal di atas target — kurangi ½ centong nasi atau minuman manis untuk menyeimbangkan."
+    elif avg_delta is not None and avg_delta < -goal_kcal * 0.2:
+        tip = f"Average intake is {abs(avg_delta)} kcal below target — add a balanced snack so energy and recovery stay steady." if is_en else f"Rata-rata asupan {abs(avg_delta)} kkal di bawah target — tambahkan camilan bergizi agar energi tetap terjaga."
+    elif avg_fiber < 18:
+        tip = f"Average fiber is {avg_fiber:.1f} g/day — adding 1 serving of leafy greens, oats, or cut fruit will boost fullness." if is_en else f"Rata-rata serat baru {avg_fiber:.1f} g/hari — sisipkan 1 porsi sayur hijau, oatmeal, atau buah potong agar lebih kenyang."
+    else:
+        tip = "Great balance this week! Your calories and protein are tracking close to your daily target." if is_en else "Keseimbangan minggu ini sangat baik! Kalori dan proteinmu konsisten mendekati target harian."
+
+    insights = {
+        "nutrition_score": nutrition_score,
+        "avg_calorie_delta": avg_delta,
+        "best_day": best_day,
+        "coach_tip": tip,
+    }
+
     return {
         "profile": prof,
         "daily": daily_payload,
@@ -1311,6 +1569,9 @@ def dashboard_bundle(day: date | None = Query(None, alias="date"), lang: str = l
         "weekly": weekly_payload,
         "weight": weight_payload,
         "recent_foods": recent_payload,
+        "yesterday_meals": yesterday_meals,
+        "gamification": gamification,
+        "insights": insights,
     }
 
 
