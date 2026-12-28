@@ -9,6 +9,7 @@ from datetime import date, datetime, timedelta
 from typing import Literal
 import httpx
 from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import Response
 from . import auth, barcodes, catalog, food_i18n, vision, reference, local_names, recipes, workouts
@@ -22,6 +23,7 @@ from .models import (
     MealTemplateCreate,
     MealType,
     ProfileEdit,
+    QuickMeal,
     ReminderSettings,
     WaterEntry,
     WeightLog,
@@ -38,7 +40,8 @@ async def lifespan(app):
         close_pool()
 
 
-app = FastAPI(title="MacroMate • API jurnal gizi", version="2.0.0", lifespan=lifespan)
+app = FastAPI(title="MacroMate • API jurnal gizi", version="3.6.0", lifespan=lifespan)
+app.add_middleware(GZipMiddleware, minimum_size=500)
 
 
 @app.middleware("http")
@@ -50,6 +53,13 @@ async def security_headers(request: Request, call_next):
     response.headers.setdefault("Permissions-Policy", "camera=(self), microphone=(self), geolocation=()")
     if HOSTED:
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    path = request.url.path
+    if path.startswith("/api/"):
+        response.headers.setdefault("Cache-Control", "no-store")
+    elif path.startswith("/vendor/") or path.endswith(".svg") or ("v" in request.query_params and path.endswith((".js", ".css"))):
+        response.headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")
+    elif path in ("/", "/index.html"):
+        response.headers.setdefault("Cache-Control", "public, max-age=60, stale-while-revalidate=300")
     return response
 
 
@@ -295,6 +305,94 @@ def search(q: str = Query("", max_length=100), lang: str = lang_dep, user=user_d
             scored.append((rank, food_i18n.localize_food(row, lang)))
     scored.sort(key=lambda pair: pair[0])
     return [item for _, item in scored[:100]]
+
+
+def _recent_foods_data(c, user: str, lang: str, limit: int = 12):
+    since = str(today() - timedelta(days=30))
+    rows = c.all(
+        """SELECT i.food_id, i.weight_g
+           FROM meal_log_items i
+           JOIN meal_logs m ON m.id = i.meal_log_id
+           WHERE m.user_id = ? AND m.status = 'confirmed'
+             AND i.food_id IS NOT NULL AND m.logged_date >= ?
+           ORDER BY m.logged_date DESC, m.created_at DESC
+           LIMIT 200""",
+        (user, since),
+    )
+    if not rows:
+        return []
+    counts = {}
+    last_weight = {}
+    recency = {}
+    for idx, r in enumerate(rows):
+        fid = r["food_id"]
+        counts[fid] = counts.get(fid, 0) + 1
+        if fid not in last_weight:
+            last_weight[fid] = round(float(r["weight_g"]), 1)
+            recency[fid] = idx
+    ranked_ids = sorted(
+        counts.keys(),
+        key=lambda fid: (-(counts[fid] * 2 + max(0, 12 - recency[fid])), recency[fid]),
+    )[:limit]
+    placeholders = ",".join("?" for _ in ranked_ids)
+    food_rows = c.all(
+        f"""SELECT f.* FROM foods f
+            WHERE f.id IN ({placeholders})
+              AND (f.created_by_user_id IS NULL OR f.created_by_user_id=?)
+              AND NOT EXISTS (
+                  SELECT 1 FROM user_hidden_foods h WHERE h.user_id=? AND h.food_id=f.id
+              )""",
+        (*ranked_ids, user, user),
+    )
+    by_id = {r["id"]: r for r in food_rows}
+    result = []
+    for fid in ranked_ids:
+        row = by_id.get(fid)
+        if not row:
+            continue
+        loc = food_i18n.localize_food(row, lang)
+        loc["last_weight_g"] = last_weight[fid]
+        loc["log_count"] = counts[fid]
+        result.append(loc)
+    return result
+
+
+@api.get("/foods/catalog")
+def food_catalog(lang: str = lang_dep, user=user_dep):
+    with db() as c:
+        rows = c.all(
+            """SELECT f.* FROM foods f
+               WHERE (f.created_by_user_id IS NULL OR f.created_by_user_id=?)
+                 AND NOT (f.source='tkpi_kemenkes' AND f.id IN ('DR007','DR018'))
+                 AND NOT EXISTS (
+                     SELECT 1 FROM user_hidden_foods h WHERE h.user_id=? AND h.food_id=f.id
+                 )""",
+            (user, user),
+        )
+    other_lang = "id" if lang == "en" else "en"
+    items = []
+    for row in rows:
+        loc = food_i18n.localize_food(row, lang)
+        alt_name = food_i18n.localize_food(row, other_lang).get("name", "")
+        items.append({
+            "id": loc["id"],
+            "name": loc["name"],
+            "alt_name": alt_name if alt_name != loc["name"] else "",
+            "source": loc["source"],
+            "calories": loc["calories"],
+            "carbs_g": loc["carbs_g"],
+            "protein_g": loc["protein_g"],
+            "fat_g": loc["fat_g"],
+            "fiber_g": loc["fiber_g"],
+        })
+    items.sort(key=lambda r: (r["name"] or "").casefold())
+    return {"version": f"v3.6-{lang}-{len(items)}", "lang": lang, "items": items}
+
+
+@api.get("/foods/recent")
+def recent_foods(lang: str = lang_dep, user=user_dep):
+    with db() as c:
+        return _recent_foods_data(c, user, lang)
 
 
 @api.get("/foods/hidden")
@@ -568,6 +666,41 @@ def manual(body: Meal, lang: str = lang_dep, user=user_dep):
             (mid, user, checked_day(body.logged_date), body.meal_type),
         )
         write_items(c, user, mid, body, None)
+        return meal_view(c, mid, user, lang)
+
+
+@api.post("/meals/quick", status_code=201)
+def quick_meal(body: QuickMeal, lang: str = lang_dep, user=user_dep):
+    with db(True) as c:
+        c.lock_user(user)
+        mid = str(uuid5(NAMESPACE_URL, f"rasa/quick/{user}/{body.request_id}")) if body.request_id else uid()
+        if body.request_id and c.one("SELECT id FROM meal_logs WHERE user_id=? AND id=?", (user, mid)):
+            return meal_view(c, mid, user, lang)
+        cal = round(float(body.calories), 2)
+        c.run(
+            """INSERT INTO meal_logs(id,user_id,logged_date,meal_type,input_method,status,total_calories)
+               VALUES(?,?,?,?,'quick','confirmed',?)""",
+            (mid, user, checked_day(body.logged_date), body.meal_type, cal),
+        )
+        c.run(
+            """INSERT INTO meal_log_items(id,meal_log_id,food_id,item_name,cooking_method,weight_g,
+               calories,carbs_g,protein_g,fat_g,data_source_label,fiber_g)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                uid(),
+                mid,
+                None,
+                body.item_name.strip(),
+                "",
+                100.0,
+                cal,
+                round(float(body.carbs_g), 2),
+                round(float(body.protein_g), 2),
+                round(float(body.fat_g), 2),
+                "quick_add",
+                None if body.fiber_g is None else round(float(body.fiber_g), 2),
+            ),
+        )
         return meal_view(c, mid, user, lang)
 
 
@@ -1043,6 +1176,141 @@ def weekly_summary(day: date | None = Query(None, alias="date"), user=user_dep):
         "averages": averages,
         "average_water_ml": avg_water,
         "days": rows,
+    }
+
+
+@api.get("/dashboard/bundle")
+def dashboard_bundle(day: date | None = Query(None, alias="date"), lang: str = lang_dep, user=user_dep):
+    target_day = day or today()
+    d_str = str(target_day)
+    start_str = str(target_day - timedelta(days=6))
+    with db() as c:
+        prof = dict(
+            scan_provider=vision.provider(),
+            user=c.one("SELECT email,birth_date,gender,display_name FROM users WHERE id=?", (user,)),
+            biometrics=c.one(
+                """SELECT b.* FROM user_biometrics b JOIN daily_targets t
+                   ON t.biometric_id=b.id WHERE t.user_id=? AND t.is_active=1""",
+                (user,),
+            ),
+        )
+        target = target_view(
+            c.one(
+                """SELECT * FROM daily_targets WHERE user_id=? AND effective_date<=?
+                   ORDER BY revision DESC LIMIT 1""",
+                (user, d_str),
+            )
+        )
+        meal_rows = c.all(
+            """SELECT id FROM meal_logs WHERE user_id=? AND logged_date=?
+               ORDER BY created_at,id""",
+            (user, d_str),
+        )
+        all_meals = [meal_view(c, r["id"], user, lang) for r in meal_rows]
+        confirmed = [r for r in all_meals if r["status"] == "confirmed"]
+        totals = {k: round(sum(i[k] for m in confirmed for i in m["items"]), 2) for k in NUTRIENTS}
+        goals = {"calories": target["energy"]["target_calories"], **target["macronutrients"]} if target else {}
+        week = c.all(
+            """SELECT logged_date,SUM(total_calories) AS calories FROM meal_logs
+               WHERE user_id=? AND status='confirmed' AND logged_date BETWEEN ? AND ?
+               GROUP BY logged_date ORDER BY logged_date""",
+            (user, start_str, d_str),
+        )
+        daily_payload = dict(
+            date=target_day,
+            target=target,
+            consumed=totals,
+            remaining={k: round(v - totals[k], 2) for k, v in goals.items()},
+            meals=confirmed,
+            drafts=[r for r in all_meals if r["status"] == "draft"],
+            week=week,
+        )
+        # Water
+        bio = prof["biometrics"]
+        water_entries = c.all(
+            "SELECT id, amount_ml, created_at FROM water_logs WHERE user_id=? AND logged_date=? ORDER BY created_at DESC",
+            (user, d_str),
+        )
+        target_ml = int(max(1500, min(3500, round(float(bio["weight_kg"]) * 35 / 50) * 50))) if bio else 2000
+        consumed_ml = sum(int(e["amount_ml"]) for e in water_entries)
+        water_payload = {
+            "date": d_str,
+            "target_ml": target_ml,
+            "consumed_ml": consumed_ml,
+            "percent": min(100, int(round(100 * consumed_ml / target_ml))) if target_ml else 0,
+            "entries": water_entries,
+        }
+        # Weekly summary
+        wk_rows = c.all(
+            """SELECT m.logged_date,
+                      COALESCE(SUM(i.calories),0) AS calories,
+                      COALESCE(SUM(i.carbs_g),0) AS carbs_g,
+                      COALESCE(SUM(i.protein_g),0) AS protein_g,
+                      COALESCE(SUM(i.fat_g),0) AS fat_g,
+                      COALESCE(SUM(COALESCE(i.fiber_g,0)),0) AS fiber_g
+               FROM meal_logs m JOIN meal_log_items i ON i.meal_log_id=m.id
+               WHERE m.user_id=? AND m.status='confirmed' AND m.logged_date BETWEEN ? AND ?
+               GROUP BY m.logged_date ORDER BY m.logged_date""",
+            (user, start_str, d_str),
+        )
+        wk_water = c.all(
+            """SELECT logged_date, COALESCE(SUM(amount_ml),0) AS ml FROM water_logs
+               WHERE user_id=? AND logged_date BETWEEN ? AND ? GROUP BY logged_date""",
+            (user, start_str, d_str),
+        )
+        logged_dates = {str(r["logged_date"]) for r in wk_rows}
+        streak = 0
+        cursor = target_day
+        while str(cursor) in logged_dates:
+            streak += 1
+            cursor -= timedelta(days=1)
+        days_logged = len(wk_rows)
+        denom = max(1, days_logged)
+        weekly_payload = {
+            "start_date": start_str,
+            "end_date": d_str,
+            "days_logged": days_logged,
+            "streak_days": streak,
+            "averages": {
+                k: round(sum(float(r[k]) for r in wk_rows) / denom, 1)
+                for k in ("calories", "carbs_g", "protein_g", "fat_g", "fiber_g")
+            },
+            "average_water_ml": round(sum(int(w["ml"]) for w in wk_water) / max(1, len(wk_water))) if wk_water else 0,
+            "days": wk_rows,
+        }
+        # Weight history
+        wt_rows = c.all(
+            """SELECT id, weight_kg, target_weight_kg, recorded_at FROM user_biometrics
+               WHERE user_id=? ORDER BY recorded_at ASC, id ASC""",
+            (user,),
+        )
+        if not wt_rows:
+            weight_payload = {"entries": [], "current_weight_kg": None, "start_weight_kg": None, "target_weight_kg": None, "delta_to_target_kg": None}
+        else:
+            current_w = float(wt_rows[-1]["weight_kg"])
+            start_w = float(wt_rows[0]["weight_kg"])
+            tgt_w = wt_rows[-1]["target_weight_kg"]
+            if tgt_w is None:
+                for r in reversed(wt_rows):
+                    if r["target_weight_kg"] is not None:
+                        tgt_w = r["target_weight_kg"]
+                        break
+            tgt_val = None if tgt_w is None else float(tgt_w)
+            weight_payload = {
+                "entries": [{"date": str(r["recorded_at"])[:10], "weight_kg": round(float(r["weight_kg"]), 1)} for r in wt_rows[-20:]],
+                "current_weight_kg": round(current_w, 1),
+                "start_weight_kg": round(start_w, 1),
+                "target_weight_kg": None if tgt_val is None else round(tgt_val, 1),
+                "delta_to_target_kg": None if tgt_val is None else round(current_w - tgt_val, 1),
+            }
+        recent_payload = _recent_foods_data(c, user, lang, limit=12)
+    return {
+        "profile": prof,
+        "daily": daily_payload,
+        "water": water_payload,
+        "weekly": weekly_payload,
+        "weight": weight_payload,
+        "recent_foods": recent_payload,
     }
 
 

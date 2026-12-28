@@ -1,4 +1,4 @@
-import {tr,lang,locale} from './language.js?v=v3-3';
+import {tr,lang,locale} from './language.js?v=v3-6';
 export const $=s=>document.querySelector(s);
 export const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const fmt=(v,n=0)=>Number(v??0).toLocaleString(locale,{maximumFractionDigits:n});
@@ -12,8 +12,18 @@ export function nutrientText(food, grams=100) {
  }).join(' · ');
 }
 export const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jakarta',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+export function defaultMealType(){
+ const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(new Date());
+ const h=Number(parts.find(p=>p.type==='hour')?.value||12);
+ const m=Number(parts.find(p=>p.type==='minute')?.value||0);
+ const mins=h*60+m;
+ if(mins>=240 && mins<630)return 'breakfast';
+ if(mins>=630 && mins<900)return 'lunch';
+ if(mins>=900 && mins<1080)return 'snack';
+ return 'dinner';
+}
 export const meals={get breakfast(){return tr("Sarapan")},get lunch(){return tr("Makan siang")},get dinner(){return tr("Makan malam")},get snack(){return tr("Camilan")}};
-export const sources={myfcd:'MyFCD Malaysia',get tkpi_estimate(){return tr("Perkiraan · pembanding TKPI BP044")},usda:'USDA',tkpi_kemenkes:'TKPI Kemenkes',openfoodfacts:'Open Food Facts',get community_catalog(){return tr('Katalog bersama')},get user_custom(){return tr("Makanan pribadi")},get ai_estimate(){return tr("Estimasi AI")}};
+export const sources={myfcd:'MyFCD Malaysia',get tkpi_estimate(){return tr("Perkiraan · pembanding TKPI BP044")},usda:'USDA',tkpi_kemenkes:'TKPI Kemenkes',openfoodfacts:'Open Food Facts',get community_catalog(){return tr('Katalog bersama')},get user_custom(){return tr("Makanan pribadi")},get quick_add(){return lang==='en'?'Quick add':'Catat cepat'},get ai_estimate(){return tr("Estimasi AI")}};
 export const options=(map,value)=>Object.entries(map).map(([k,v])=>`<option value="${esc(k)}" ${value===k?'selected':''}>${esc(v)}</option>`).join('');
 export const field=(label,name,type='text',extra='')=>`<label class="field">${label}<input name="${name}" type="${type}" ${extra} required></label>`;
 export const select=(label,name,map,current)=>`<label class="field">${label}<select name="${name}">${options(map,current)}</select></label>`;
@@ -26,10 +36,39 @@ export const session=()=>{
   return JSON.parse(raw);
  }catch{return null}
 };
+export function cacheClearAll(){
+ try{
+  for(let i=localStorage.length-1;i>=0;i--){
+   const k=localStorage.key(i);
+   if(k&&k.startsWith('mm-cache:'))localStorage.removeItem(k);
+  }
+ }catch{}
+}
+export function cacheKey(suffix){
+ const tok=session()?.access_token||'';
+ const tag=tok?tok.slice(-12):'anon';
+ return `mm-cache:${tag}:${suffix}`;
+}
+export function cacheGet(suffix,maxAgeMs=86400000){
+ try{
+  const raw=localStorage.getItem(cacheKey(suffix));
+  if(!raw)return null;
+  const parsed=JSON.parse(raw);
+  if(!parsed||typeof parsed!=='object')return null;
+  if(maxAgeMs>0 && Date.now()-(parsed.ts||0)>maxAgeMs)return null;
+  return parsed.data;
+ }catch{return null}
+}
+export function cacheSet(suffix,data){
+ try{localStorage.setItem(cacheKey(suffix),JSON.stringify({ts:Date.now(),data}))}catch{}
+}
+export function cacheDel(suffix){
+ try{localStorage.removeItem(cacheKey(suffix))}catch{}
+}
 export function setSession(v){
  try{
   if(v){localStorage.setItem('macromate-session',JSON.stringify(v));sessionStorage.removeItem('rasa-session');}
-  else{localStorage.removeItem('macromate-session');sessionStorage.removeItem('rasa-session');}
+  else{localStorage.removeItem('macromate-session');sessionStorage.removeItem('rasa-session');cacheClearAll();}
  }catch{}
 }
 let renewing;

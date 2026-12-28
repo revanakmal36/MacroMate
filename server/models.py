@@ -119,6 +119,18 @@ class Meal(Model):
     items: list[Portion] = Field(min_length=1, max_length=40)
 
 
+class QuickMeal(Model):
+    request_id: str | None = Field(default=None, min_length=8, max_length=128)
+    meal_type: MealType
+    logged_date: date
+    item_name: str = Field(min_length=1, max_length=100)
+    calories: float = Field(gt=0, le=5000)
+    carbs_g: float = Field(default=0, ge=0, le=1000)
+    protein_g: float = Field(default=0, ge=0, le=500)
+    fat_g: float = Field(default=0, ge=0, le=500)
+    fiber_g: float | None = Field(default=None, ge=0, le=200)
+
+
 class DuplicateMeal(Model):
     logged_date: date | None = None
     meal_type: MealType | None = None

@@ -1,10 +1,10 @@
-import './tanya-gizi.js?v=v3-3';
-import {tr,lang,locale,setLanguage} from './language.js?v=v3-3';
-import {$,esc,fmt,nutrientText,today,meals,sources,field,select,session,setSession,api,modal,close,notice,submit,dateText} from './core.js?v=v3-3';
-import {openLog,reviewDraft,setScanProvider} from './log.js?v=v3-3';
-import {plannerScreen} from './planner.js?v=v3-3';
-import {refreshReminder,reminderSettings} from './reminder.js?v=v3-3';
-let day=today(),profile,serial=0,lastDashboard='',workoutState={goal:'',q:'',data:null};
+import './tanya-gizi.js?v=v3-6';
+import {tr,lang,locale,setLanguage} from './language.js?v=v3-6';
+import {$,esc,fmt,nutrientText,today,defaultMealType,meals,sources,field,select,session,setSession,api,modal,close,notice,submit,dateText,cacheGet,cacheSet,cacheClearAll} from './core.js?v=v3-6';
+import {openLog,reviewDraft,setScanProvider,prefetchCatalog,setRecentFoods} from './log.js?v=v3-6';
+import {plannerScreen} from './planner.js?v=v3-6';
+import {refreshReminder,reminderSettings} from './reminder.js?v=v3-6';
+let day=today(),profile,serial=0,lastDashboard='',workoutState={goal:'',q:'',data:null},curBundle=null,lastResumeAt=0;
 const words=(id,en)=>lang==='en'?en:id;
 const routes={
   get hari(){return tr("Jurnal")},
@@ -16,6 +16,38 @@ const routes={
 const root=$('#app');
 $('#close').onclick=close;
 window.vibeFuelCloseDialog=()=>{const open=[...document.querySelectorAll('dialog[open]')];if(!open.length)return false;open[open.length-1].close();return true;};
+
+function bundleKey(d=day,l=lang){return `bundle:${d}:${l}`}
+function saveBundleCache(b,d=day,l=lang){
+ if(!b)return;
+ curBundle=b;
+ cacheSet(bundleKey(d,l),b);
+ if(b.profile)cacheSet('profile',b.profile);
+}
+function recomputeConsumed(daily){
+ const sums={calories:0,carbs_g:0,protein_g:0,fat_g:0,fiber_g:0};
+ for(const m of (daily.meals||[])){
+  for(const i of (m.items||[])){
+   sums.calories+=Number(i.calories||0);
+   sums.carbs_g+=Number(i.carbs_g||0);
+   sums.protein_g+=Number(i.protein_g||0);
+   sums.fat_g+=Number(i.fat_g||0);
+   sums.fiber_g+=Number(i.fiber_g||0);
+  }
+ }
+ for(const k of Object.keys(sums))sums[k]=Math.round(sums[k]*100)/100;
+ daily.consumed=sums;
+}
+function schedulePrefetch(){
+ const run=()=>prefetchCatalog();
+ if(typeof requestIdleCallback==='function')requestIdleCallback(run,{timeout:1500});
+ else setTimeout(run,300);
+}
+function dashboardSkeleton(){
+ root.innerHTML=`<div class="top"><div><div class="skel-line skel-sm"></div><div class="skel-line skel-lg"></div></div><div class="actions"><div class="skel-pill"></div><div class="skel-pill"></div></div></div>
+ <div class="summary"><section class="card skel-card"><div class="skel-line skel-sm"></div><div class="skel-line skel-xl"></div><div class="skel-line skel-md"></div></section><section class="card skel-card"><div class="skel-line skel-sm"></div><div class="skel-line skel-full"></div><div class="skel-line skel-full"></div><div class="skel-line skel-full"></div></section></div>
+ <div class="journal-grid"><section class="card skel-card"><div class="skel-line skel-md"></div><div class="skel-row"></div><div class="skel-row"></div><div class="skel-row"></div><div class="skel-row"></div></section><aside class="stack"><section class="card skel-card"><div class="skel-line skel-sm"></div><div class="skel-line skel-lg"></div><div class="skel-box"></div></section></aside></div>`;
+}
 
 // Dark mode toggle & persistence
 const themeBtn=$('#theme-toggle');
@@ -68,6 +100,7 @@ languageMenu.onclick=async e=>{
  const preserve=form&&(!session()||location.hash==='#profil');
  const values=preserve?[...form.elements].filter(el=>el.name).map(el=>[el.name,el.value,el.checked]):[];
  setLanguage(next);updateHeader();
+ lastDashboard='';
  if(!session())authScreen(register);
  else await render();
  for(const [name,value,checked] of values){
@@ -89,7 +122,7 @@ function authScreen(register=false){
  root.innerHTML=`<section class="welcome"><div class="authbox"><p class="eyebrow">${tr("Jurnal pribadi")}</p><h1>${register?(tr("Mulai jurnal <em>gizimu.</em>")):(tr("Kembali ke <em>jurnalmu.</em>"))}</h1><p class="sub">${register?(tr("Buat akun untuk menyimpan target dan menyinkronkan catatan di perangkatmu.")):(tr("Masuk untuk melihat asupan, target harian, dan catatan makanmu."))}</p><form>${field('Email','email','email','autocomplete="email" maxlength="254" placeholder="nama@contoh.id"')}${field((tr("Kata sandi")),'password','password',`minlength="${register?10:8}" maxlength="128" autocomplete="${register?'new-password':'current-password'}" placeholder="${passPlaceholder}"`)}${register?`<p class="fine" style="margin:-8px 0 12px">${words('Gunakan minimal 10 karakter dengan kombinasi huruf besar, huruf kecil, angka, dan simbol (!@#$%).','Use at least 10 characters with uppercase, lowercase, number, and symbol (!@#$%).')}</p><div class="pair">${field((tr("Tanggal lahir")),'birth_date','date',`max="${today()}"`)}${select((tr("Jenis kelamin")),'gender',{male:(tr("Laki-laki")),female:(tr("Perempuan"))})}</div><label class="check"><input name="disclaimer" type="checkbox" required><span>${tr("Saya memahami hasil ini merupakan estimasi untuk dewasa sehat usia 18–60 tahun. Untuk kebutuhan medis, saya akan berkonsultasi dengan dokter atau ahli gizi.")}</span></label>`:''}<p class="error" role="alert"></p><button class="btn full" type="submit">${register?(tr("Buat akun")):(tr("Masuk"))} <span aria-hidden="true">→</span></button></form><p class="sub center" style="margin:16px 0">${register?(tr("Sudah punya akun?")):(tr("Baru di MacroMate?"))} <button class="link" id="switch">${register?(tr("Masuk")):(tr("Buat akun"))}</button></p></div><aside class="poster" aria-label="${tr("Ilustrasi buah untuk jurnal makan")}"><p class="eyebrow">MacroMate / ${tr("Jurnal")} gizi</p><div class="display">${tr("Isi piring,<br><em>hari demi hari.</em>")}</div><div class="poster-art" aria-hidden="true"><i class="fruit slice"></i><i class="fruit leaf"></i><i class="fruit half"></i></div><div class="poster-foot"><span>${tr("Catatan makan harian")}</span><span>${tr("Energi & makronutrien")}</span></div></aside></section>`;
  $('#switch').onclick=()=>authScreen(!register);
  if(register) attachCalendar($('[name=birth_date]'),(tr("Tanggal lahir")));
- submit(root.querySelector('form'),async data=>{if(register){if(!data.birth_date){$('[name=birth_date]')._flatpickr?.open();throw Error((tr("Pilih tanggal lahir terlebih dahulu.")))}data.disclaimer=true;}setSession(await api('/auth/'+(register?'register':'login'),'POST',data));await render()});
+ submit(root.querySelector('form'),async data=>{if(register){if(!data.birth_date){$('[name=birth_date]')._flatpickr?.open();throw Error((tr("Pilih tanggal lahir terlebih dahulu.")))}data.disclaimer=true;}cacheClearAll();setSession(await api('/auth/'+(register?'register':'login'),'POST',data));await render()});
 }
 
 function nav(page){
@@ -109,13 +142,13 @@ function profileScreen(){
   $('#password-form').reset();
   notice(words('Kata sandi berhasil diperbarui. Sesi perangkat lain telah dikeluarkan.','Password updated. Other device sessions were signed out.'));
  });
- $('#logout').onclick=async()=>{try{await api('/auth/logout','POST');setSession(null);close();location.hash='hari';authScreen()}catch(e){notice(e.message)}};
- $('#logout-all').onclick=async()=>{if(!window.confirm(words('Keluar dari semua perangkat yang sedang masuk?','Sign out from all signed-in devices?')))return;try{await api('/auth/logout-all','POST');setSession(null);close();location.hash='hari';authScreen()}catch(e){notice(e.message)}};
+ $('#logout').onclick=async()=>{try{await api('/auth/logout','POST');setSession(null);curBundle=null;lastDashboard='';close();location.hash='hari';authScreen()}catch(e){notice(e.message)}};
+ $('#logout-all').onclick=async()=>{if(!window.confirm(words('Keluar dari semua perangkat yang sedang masuk?','Sign out from all signed-in devices?')))return;try{await api('/auth/logout-all','POST');setSession(null);curBundle=null;lastDashboard='';close();location.hash='hari';authScreen()}catch(e){notice(e.message)}};
  attachCalendar($('[name=birth_date]'),(tr("Tanggal lahir")),u.birth_date);
  submit($('#profile-form'),async d=>{
   d.weight_kg=+d.weight_kg;d.height_cm=+d.height_cm;
   d.target_weight_kg=d.target_weight_kg===''?null:+d.target_weight_kg;
-  await api('/profile','PUT',d);day=today();location.hash='hari';await render();notice((tr("Target harian sudah diperbarui.")));
+  await api('/profile','PUT',d);cacheClearAll();day=today();location.hash='hari';await render();notice((tr("Target harian sudah diperbarui.")));
  });
 }
 
@@ -185,7 +218,7 @@ function weightChartSvg(weightData){
 }
 
 function weekChart(rows){
- const map=Object.fromEntries(rows.map(r=>[r.logged_date,r.calories]));const bars=[];
+ const map=Object.fromEntries((rows||[]).map(r=>[r.logged_date,r.calories]));const bars=[];
  for(let i=6;i>=0;i--){const dt=new Date(day+'T12:00:00Z');dt.setUTCDate(dt.getUTCDate()-i);const d=dt.toISOString().slice(0,10);bars.push([d,map[d]||0,dt.toLocaleDateString(locale,{weekday:'short',timeZone:'UTC'})])}
  const max=Math.max(1,...bars.map(b=>b[1]));
  return bars.map(([d,n,label])=>`<button type="button" class="week-bar" data-week-day="${d}" title="${d} · ${fmt(n)} ${tr("kkal")} (${words('Klik untuk rincian','Click for details')})" aria-label="${esc(dateText(d))}, ${fmt(n)} ${tr("kkal")}"><b>${fmt(n)}</b><i style="height:${Math.max(2,72*n/max)}px"></i><span>${label}</span></button>`).join('');
@@ -260,6 +293,36 @@ function addCalendarYearPicker(calendar){
  });
 }
 
+async function onMealMutated(savedMeal){
+ if(savedMeal&&curBundle?.daily&&String(savedMeal.logged_date)===day&&savedMeal.status==='confirmed'){
+  const existingIdx=curBundle.daily.meals.findIndex(m=>m.id===savedMeal.id);
+  if(existingIdx>=0)curBundle.daily.meals[existingIdx]=savedMeal;
+  else curBundle.daily.meals.push(savedMeal);
+  recomputeConsumed(curBundle.daily);
+  saveBundleCache(curBundle);
+  dash(curBundle.daily,curBundle.water,curBundle.weekly,curBundle.weight);
+  silentRefreshDay();
+  return;
+ }
+ await render();
+}
+
+async function silentRefreshDay(){
+ const selected=day,stamp=serial;
+ try{
+  const b=await api('/dashboard/bundle?date='+encodeURIComponent(selected));
+  if(stamp!==serial||day!==selected)return;
+  profile=b.profile;
+  setScanProvider(profile.scan_provider);
+  setRecentFoods(b.recent_foods);
+  saveBundleCache(b,selected,lang);
+  const nextSnap=JSON.stringify({data:b.daily,water:b.water,weekly:b.weekly,weight:b.weight});
+  if(nextSnap!==lastDashboard&&!$('#modal').open&&document.activeElement!==$('#pickday')){
+   dash(b.daily,b.water,b.weekly,b.weight);
+  }
+ }catch{}
+}
+
 function dash(data, water, weekly, weight){
  $('#pickday')?._flatpickr?.destroy();
  lastDashboard=JSON.stringify({data,water,weekly,weight});
@@ -273,7 +336,11 @@ function dash(data, water, weekly, weight){
  <section class="card macro"><p class="eyebrow">${tr("Makronutrien")}</p>${macroBars(t?.macronutrients,data.consumed)}</section></div>
  <div class="journal-grid"><section class="card"><div class="section-head"><h2>${tr("Catatan makan")}</h2><span class="badge">${data.meals.length} ${tr("catatan")}</span></div>
  ${data.drafts.map((m,i)=>`<div class="draft rowline"><span>${tr("Draf foto")} · ${meals[m.meal_type]}</span><button class="link" data-draft="${i}">${tr("Periksa")}</button></div>`).join('')}
- ${Object.entries(meals).map(([k,label],i)=>`<div class="meal"><span class="tile"><i>${['☼','◒','☾','✧'][i]}</i></span><div><strong>${label}</strong><small>${entries(k).length?esc(entries(k).map(m=>m.items.map(x=>x.item_name).join(', ')).join(' · ')):(tr("Belum ada makanan"))}</small></div><button class="ghost" data-meal="${k}">${entries(k).length?(tr("Lihat")):(tr("Catat"))}</button></div>`).join('')}
+ ${Object.entries(meals).map(([k,label],i)=>{
+  const list=entries(k);
+  const slotKcal=list.reduce((s,m)=>s+Number(m.total_calories||0),0);
+  return `<div class="meal"><span class="tile"><i>${['☼','◒','☾','✧'][i]}</i></span><div class="meal-info" data-meal-open="${k}" role="button" tabindex="0"><strong>${label}${list.length?` <span class="meal-kcal">${fmt(slotKcal)} ${tr("kkal")}</span>`:''}</strong><small>${list.length?esc(list.map(m=>m.items.map(x=>x.item_name).join(', ')).join(' · ')):(tr("Belum ada makanan"))}</small></div><div class="meal-slot-actions">${list.length?`<button class="ghost" type="button" data-meal="${k}">${tr("Lihat")}</button>`:''}<button class="icon meal-plus" type="button" data-meal-add="${k}" aria-label="${tr("Tambah")} ${esc(label)}" title="${tr("Tambah")} ${esc(label)}">＋</button></div></div>`;
+ }).join('')}
  ${water?`<div class="water-card"><div class="rowline"><strong>💧 ${words('Air minum','Water intake')}</strong><span>${fmt(water.consumed_ml)} / ${fmt(water.target_ml)} ml (${water.percent}%)</span></div><div class="water-bar"><i style="width:${water.percent}%"></i></div><div class="water-actions"><button class="ghost" type="button" data-water="250">+250 ml</button><button class="ghost" type="button" data-water="500">+500 ml</button>${lastWaterId?`<button class="link" type="button" id="water-undo">${words('Batalkan terakhir','Undo last')}</button>`:''}</div></div>`:''}</section>
  <aside class="stack">
  <section class="card"><div class="rowline"><div><p class="eyebrow">${words('Target & perkembangan berat badan','Weight target & progress')}</p><h2 style="margin-bottom:4px">${curW!=null?`${fmt(curW,1)} <small>kg</small>`:'—'}</h2></div><button class="ghost" type="button" id="update-weight">＋ ${words('Catat berat','Log weight')}</button></div>
@@ -285,7 +352,7 @@ function dash(data, water, weekly, weight){
  ${t?`<section class="card"><p class="eyebrow">${tr("Target harian")}</p><p class="metric">${fmt(goal)} <small>${tr("kkal")}</small></p><p class="fine">BMR ${fmt(t.energy.bmr_kcal)} · TDEE ${fmt(t.energy.tdee_kcal)} ${tr("kkal")}</p><div class="rowline"><a href="#olahraga">${words('Saran olahraga','Workouts')} ↗</a><a href="#sains">${tr("Dasar ilmiah")} ↗</a></div></section>`:''}</aside></div>`;
  attachCalendar($('#pickday'),(tr("Tanggal jurnal")),day);
  $('#pickday').onchange=e=>{if(e.target.value && e.target.value<=today()){day=e.target.value;render()}};
- $('#add').onclick=()=>openLog(day,'lunch',render);
+ $('#add').onclick=()=>openLog(day,defaultMealType(),onMealMutated);
  root.querySelectorAll('[data-week-day]').forEach(b=>b.onclick=()=>openDayDetail(b.dataset.weekDay));
  $('#update-weight').onclick=()=>{
   modal(words('Catat & target berat badan','Log & target weight'),`<form id="weight-form">${field(words('Berat badan saat ini (kg)','Current weight (kg)'),'weight_kg','number',`min="25" max="300" step="0.1" value="${curW??''}"`)}<label class="field">${words('Target berat badan (kg, opsional)','Target weight (kg, optional)')}<input name="target_weight_kg" type="number" min="25" max="300" step="0.1" value="${tgtW??''}" placeholder="${words('Contoh: 65','Example: 65')}"></label><p class="error" role="alert"></p><button class="btn full" type="submit">${words('Simpan berat badan','Save weight')}</button></form>`);
@@ -294,11 +361,45 @@ function dash(data, water, weekly, weight){
    close();await render();notice(words('Berat badan & target diperbarui.','Weight & target updated.'));
   });
  };
+ // Optimistic Water Logging
  root.querySelectorAll('[data-water]').forEach(b=>b.onclick=async()=>{
-  try{await api('/water','POST',{amount_ml:+b.dataset.water,logged_date:day});await render()}catch(e){notice(e.message)}
+  const amt=+b.dataset.water;
+  const prevWater=curBundle?.water?JSON.parse(JSON.stringify(curBundle.water)):null;
+  if(curBundle?.water){
+   const w=curBundle.water;
+   w.consumed_ml=Number(w.consumed_ml||0)+amt;
+   w.percent=w.target_ml?Math.min(100,Math.round(100*w.consumed_ml/w.target_ml)):0;
+   w.entries=[{id:'opt-'+Date.now(),amount_ml:amt,created_at:new Date().toISOString()},...(w.entries||[])];
+   saveBundleCache(curBundle);
+   dash(curBundle.daily,curBundle.water,curBundle.weekly,curBundle.weight);
+  }
+  try{
+   const freshWater=await api('/water','POST',{amount_ml:amt,logged_date:day});
+   if(curBundle){curBundle.water=freshWater;saveBundleCache(curBundle);dash(curBundle.daily,curBundle.water,curBundle.weekly,curBundle.weight);}
+  }catch(e){
+   if(curBundle&&prevWater){curBundle.water=prevWater;saveBundleCache(curBundle);dash(curBundle.daily,curBundle.water,curBundle.weekly,curBundle.weight);}
+   notice(e.message);
+  }
  });
  if($('#water-undo'))$('#water-undo').onclick=async()=>{
-  try{await api('/water/'+encodeURIComponent(lastWaterId),'DELETE');await render()}catch(e){notice(e.message)}
+  if(!lastWaterId||lastWaterId.startsWith('opt-')){silentRefreshDay();return;}
+  const prevWater=curBundle?.water?JSON.parse(JSON.stringify(curBundle.water)):null;
+  if(curBundle?.water){
+   const w=curBundle.water;
+   const removed=w.entries.find(x=>x.id===lastWaterId);
+   w.entries=w.entries.filter(x=>x.id!==lastWaterId);
+   w.consumed_ml=Math.max(0,Number(w.consumed_ml||0)-Number(removed?.amount_ml||0));
+   w.percent=w.target_ml?Math.min(100,Math.round(100*w.consumed_ml/w.target_ml)):0;
+   saveBundleCache(curBundle);
+   dash(curBundle.daily,curBundle.water,curBundle.weekly,curBundle.weight);
+  }
+  try{
+   await api('/water/'+encodeURIComponent(lastWaterId),'DELETE');
+   silentRefreshDay();
+  }catch(e){
+   if(curBundle&&prevWater){curBundle.water=prevWater;saveBundleCache(curBundle);dash(curBundle.daily,curBundle.water,curBundle.weekly,curBundle.weight);}
+   notice(e.message);
+  }
  };
  if($('#export-csv'))$('#export-csv').onclick=async()=>{
   try{
@@ -334,30 +435,58 @@ function dash(data, water, weekly, weight){
   }
   const win=window.open('','_blank','width=820,height=900');
   if(!win){window.print();return}
-  win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>MacroMate — ${words('Laporan Gizi 7 Hari','7-Day Nutrition Report')}</title><style>body{font:14px/1.5 Arial,sans-serif;color:#1a2e23;padding:28px}h1{font-family:Georgia,serif;margin:0 0 6px}table{width:100%;border-collapse:collapse;margin-top:16px}th,td{border:1px solid #cdd6cc;padding:8px;text-align:left}th{background:#edf3e8}</style></head><body><h1>MacroMate — ${words('Laporan Gizi 7 Hari','7-Day Nutrition Report')}</h1><p><strong>${esc(name)}</strong> · ${esc(weekly?.start_date||day)} – ${esc(weekly?.end_date||day)} · ${words('Konsistensi','Streak')}: ${weekly?.streak_days||0} ${words('hari','days')}</p><p>${words('Rata-rata','Averages')}: <strong>${fmt(avg.calories)} kkal</strong> · Protein ${fmt(avg.protein_g,1)} g · ${words('Karbo','Carbs')} ${fmt(avg.carbs_g,1)} g · ${words('Lemak','Fat')} ${fmt(avg.fat_g,1)} g · ${words('Serat','Fiber')} ${fmt(avg.fiber_g,1)} g</p><table><thead><tr><th>${words('Tanggal','Date')}</th><th>${words('Kalori','Calories')}</th><th>Protein</th><th>${words('Karbo','Carbs')}</th><th>${words('Lemak','Fat')}</th><th>${words('Serat','Fiber')}</th></tr></thead><tbody>${(weekly?.days||[]).map(r=>`<tr><td>${esc(r.logged_date)}</td><td>${fmt(r.calories)}</td><td>${fmt(r.protein_g,1)} g</td><td>${fmt(r.carbs_g,1)} g</td><td>${fmt(r.fat_g,1)} g</td><td>${fmt(r.fiber_g,1)} g</td></tr>`).join('')||`<tr><td colspan="6">${words('Belum ada data 7 hari terakhir.','No data in last 7 days.')}</td></tr>`}</tbody></table></body></html>`);
+  win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>MacroMate — ${words('Laporan Gizi 7 Hari','7-Day Nutrition Report')}</title><style>body{font:14px/1.5 Arial,sans-serif;color:#1a2e23;padding:28px}h1{font-family:Georgia,serif;margin:0 0 6px}table{width:100%;border-collapse:collapse;margin-top:16px}th,td{border:1px solid #cdd6cc;padding:8px;text-align:left}th{background:#edf3e8}</style></head><body><h1>MacroMate — ${words('Laporan Gizi 7 Hari','7-Day Nutrition Report')}</h1><p><strong>${esc(name)}</strong> · ${esc(weekly?.start_date||day)} – ${esc(weekly?.end_date||day)} · ${words('Konsistensi','Streak')}: ${weekly?.streak_days||0} ${words('hari','days')}</p><p>${words('Rata-rata','Averages')}: <strong>${fmt(avg.calories)} kkal</strong> · Protein ${fmt(avg.protein_g,1)} g · ${words('Karbo','Carbs')}: ${fmt(avg.carbs_g,1)} g · ${words('Lemak','Fat')}: ${fmt(avg.fat_g,1)} g · ${words('Serat','Fiber')}: ${fmt(avg.fiber_g,1)} g</p><table><thead><tr><th>${words('Tanggal','Date')}</th><th>${words('Kalori','Calories')}</th><th>Protein</th><th>${words('Karbo','Carbs')}</th><th>${words('Lemak','Fat')}</th><th>${words('Serat','Fiber')}</th></tr></thead><tbody>${(weekly?.days||[]).map(r=>`<tr><td>${esc(r.logged_date)}</td><td>${fmt(r.calories)}</td><td>${fmt(r.protein_g,1)} g</td><td>${fmt(r.carbs_g,1)} g</td><td>${fmt(r.fat_g,1)} g</td><td>${fmt(r.fiber_g,1)} g</td></tr>`).join('')||`<tr><td colspan="6">${words('Belum ada data 7 hari terakhir.','No data in last 7 days.')}</td></tr>`}</tbody></table></body></html>`);
   win.document.close();win.focus();setTimeout(()=>win.print(),250);
  };
- root.querySelectorAll('[data-draft]').forEach(b=>b.onclick=()=>reviewDraft(data.drafts[+b.dataset.draft],render));
- root.querySelectorAll('[data-meal]').forEach(b=>b.onclick=()=>{const k=b.dataset.meal;const list=entries(k);
- if(!list.length)return openLog(day,k,render);
- modal(meals[k],`<ul class="list">${list.map(m=>`<li><div class="rowline"><b>${fmt(m.total_calories)} ${tr("kkal")}</b><div class="meal-actions"><button class="link" data-dup="${esc(m.id)}">${words('Catat ulang','Log again')}</button><button class="link" data-fav="${esc(m.id)}">★ ${words('Favorit','Favorite')}</button><button class="link" data-del="${esc(m.id)}">${tr("Hapus")}</button></div></div>${m.items.map(i=>`<small>${esc(i.item_name)} · ${fmt(i.weight_g,1)} g · ${fmt(i.calories,1)} ${tr("kkal")} · ${esc(sources[i.data_source_label]||i.data_source_label)}</small><small class="nutrients">${esc(nutrientText(i))}</small>`).join('<br>')}</li>`).join('')}</ul><button class="btn" id="more">＋ ${tr("Tambah makanan")}</button>`);
- $('#more').onclick=()=>openLog(day,k,render);
- $('#modal-body').querySelectorAll('[data-dup]').forEach(btn=>btn.onclick=async()=>{
-  try{await api(`/meals/${btn.dataset.dup}/duplicate`,'POST',{logged_date:today(),meal_type:k});close();day=today();await render();notice(words('Catatan disalin ke hari ini.','Meal copied to today.'))}catch(e){notice(e.message)}
+ root.querySelectorAll('[data-draft]').forEach(b=>b.onclick=()=>reviewDraft(data.drafts[+b.dataset.draft],onMealMutated));
+ // 1-tap direct add per meal slot
+ root.querySelectorAll('[data-meal-add]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();openLog(day,b.dataset.mealAdd,onMealMutated)});
+ const openMealSlot=k=>{
+  const list=entries(k);
+  if(!list.length)return openLog(day,k,onMealMutated);
+  modal(meals[k],`<ul class="list">${list.map(m=>`<li><div class="rowline"><b>${fmt(m.total_calories)} ${tr("kkal")}</b><div class="meal-actions"><button class="link" data-dup="${esc(m.id)}">${words('Catat ulang','Log again')}</button><button class="link" data-fav="${esc(m.id)}">★ ${words('Favorit','Favorite')}</button><button class="link" data-del="${esc(m.id)}">${tr("Hapus")}</button></div></div>${m.items.map(i=>`<small>${esc(i.item_name)} · ${fmt(i.weight_g,1)} g · ${fmt(i.calories,1)} ${tr("kkal")} · ${esc(sources[i.data_source_label]||i.data_source_label)}</small><small class="nutrients">${esc(nutrientText(i))}</small>`).join('<br>')}</li>`).join('')}</ul><button class="btn" id="more">＋ ${tr("Tambah makanan")}</button>`);
+  $('#more').onclick=()=>openLog(day,k,onMealMutated);
+  $('#modal-body').querySelectorAll('[data-dup]').forEach(btn=>btn.onclick=async()=>{
+   try{const saved=await api(`/meals/${btn.dataset.dup}/duplicate`,'POST',{logged_date:today(),meal_type:k});close();day=today();await onMealMutated(saved);notice(words('Catatan disalin ke hari ini.','Meal copied to today.'))}catch(e){notice(e.message)}
+  });
+  $('#modal-body').querySelectorAll('[data-fav]').forEach(btn=>btn.onclick=async()=>{
+   const m=list.find(x=>x.id===btn.dataset.fav);
+   const validItems=(m?.items||[]).filter(i=>i.food_id);
+   if(!validItems.length){notice(words('Item tidak terhubung ke katalog.','Items are not linked to catalog.'));return}
+   const name=window.prompt(words('Nama menu favorit:','Favorite meal name:'),validItems.map(i=>i.item_name).slice(0,2).join(' + ').slice(0,60));
+   if(!name)return;
+   try{
+    await api('/templates','POST',{name:name.trim(),meal_type:k,items:validItems.map(i=>({food_id:i.food_id,weight_g:i.weight_g,cooking_method:i.cooking_method||''}))});
+    notice(words('Tersimpan di menu favorit!','Saved to favorites!'));
+   }catch(e){notice(e.message)}
+  });
+  // Optimistic Meal Delete
+  $('#modal-body').querySelectorAll('[data-del]').forEach(del=>del.onclick=async()=>{
+   if(!window.confirm((tr("Hapus catatan makan ini?"))))return;
+   const targetId=del.dataset.del;
+   const prevDaily=curBundle?.daily?JSON.parse(JSON.stringify(curBundle.daily)):null;
+   close();
+   if(curBundle?.daily){
+    curBundle.daily.meals=curBundle.daily.meals.filter(m=>m.id!==targetId);
+    recomputeConsumed(curBundle.daily);
+    saveBundleCache(curBundle);
+    dash(curBundle.daily,curBundle.water,curBundle.weekly,curBundle.weight);
+   }
+   try{
+    await api('/meals/'+targetId,'DELETE');
+    silentRefreshDay();
+   }catch(e){
+    if(curBundle&&prevDaily){curBundle.daily=prevDaily;saveBundleCache(curBundle);dash(curBundle.daily,curBundle.water,curBundle.weekly,curBundle.weight);}
+    notice(e.message);
+   }
+  });
+ };
+ root.querySelectorAll('[data-meal]').forEach(b=>b.onclick=()=>openMealSlot(b.dataset.meal));
+ root.querySelectorAll('[data-meal-open]').forEach(el=>{
+  el.onclick=()=>openMealSlot(el.dataset.mealOpen);
+  el.onkeydown=ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();openMealSlot(el.dataset.mealOpen)}};
  });
- $('#modal-body').querySelectorAll('[data-fav]').forEach(btn=>btn.onclick=async()=>{
-  const m=list.find(x=>x.id===btn.dataset.fav);
-  const validItems=(m?.items||[]).filter(i=>i.food_id);
-  if(!validItems.length){notice(words('Item tidak terhubung ke katalog.','Items are not linked to catalog.'));return}
-  const name=window.prompt(words('Nama menu favorit:','Favorite meal name:'),validItems.map(i=>i.item_name).slice(0,2).join(' + ').slice(0,60));
-  if(!name)return;
-  try{
-   await api('/templates','POST',{name:name.trim(),meal_type:k,items:validItems.map(i=>({food_id:i.food_id,weight_g:i.weight_g,cooking_method:i.cooking_method||''}))});
-   notice(words('Tersimpan di menu favorit!','Saved to favorites!'));
-  }catch(e){notice(e.message)}
- });
- $('#modal-body').querySelectorAll('[data-del]').forEach(del=>del.onclick=async()=>{if(!window.confirm((tr("Hapus catatan makan ini?"))))return;try{await api('/meals/'+del.dataset.del,'DELETE');close();await render()}catch(e){notice(e.message)}});
- });
+ schedulePrefetch();
 }
 
 function science(refs,target){
@@ -370,46 +499,79 @@ async function render(){
  $('#pickday')?._flatpickr?.destroy();
  const id=++serial;
  if(!session()){authScreen();return}
+ let page=location.hash.slice(1)||'hari';if(!routes[page])page='hari';
+
+ // Fast path for main dashboard: Stale-While-Revalidate + single /dashboard/bundle call
+ if(page==='hari'){
+  const cached=cacheGet(bundleKey(day,lang),7*86400000);
+  if(cached?.profile&&cached?.daily){
+   profile=cached.profile;
+   setScanProvider(profile.scan_provider);
+   setRecentFoods(cached.recent_foods);
+   if(!profile.biometrics){nav('profil');profileScreen();return;}
+   nav('hari');refreshReminder();
+   curBundle=cached;
+   dash(cached.daily,cached.water,cached.weekly,cached.weight);
+  }else{
+   nav('hari');
+   dashboardSkeleton();
+  }
+  try{
+   const b=await api('/dashboard/bundle?date='+encodeURIComponent(day));
+   if(id!==serial)return;
+   profile=b.profile;
+   setScanProvider(profile.scan_provider);
+   setRecentFoods(b.recent_foods);
+   saveBundleCache(b,day,lang);
+   if(!profile.biometrics){nav('profil');profileScreen();return;}
+   refreshReminder();
+   const nextSnap=JSON.stringify({data:b.daily,water:b.water,weekly:b.weekly,weight:b.weight});
+   if(nextSnap!==lastDashboard||!cached){
+    dash(b.daily,b.water,b.weekly,b.weight);
+   }
+  }catch(e){
+   if(id===serial&&!cached){
+    root.innerHTML=("<div class=\"box card\"><h2>"+tr("Halaman belum termuat")+"</h2><p class=\"error\"></p><button class=\"btn\" id=\"retry\">"+tr("Coba lagi")+"</button></div>");
+    root.querySelector('.error').textContent=e.message;
+    $('#retry').onclick=render;
+   }
+  }
+  return;
+ }
+
  try{
-  profile=await api('/profile');if(id!==serial)return;setScanProvider(profile.scan_provider);
-  let page=location.hash.slice(1)||'hari';if(!routes[page])page='hari';
+  const cachedProf=profile||cacheGet('profile',86400000);
+  if(cachedProf){profile=cachedProf;setScanProvider(profile.scan_provider);}
+  else{profile=await api('/profile');if(id!==serial)return;setScanProvider(profile.scan_provider);cacheSet('profile',profile);}
   if(!profile.biometrics&&page==='hari')page='profil';
   nav(page);refreshReminder();
   if(page==='menu')plannerScreen(root,profile,()=>{day=today();location.hash='hari'});
   if(page==='olahraga')workoutScreen();
-  if(page==='profil')profileScreen();
-  if(page==='hari'){
-   const [d,w,wk,wt]=await Promise.all([
-    api('/dashboard/daily?date='+day),
-    api('/water?date='+day).catch(()=>null),
-    api('/dashboard/weekly?date='+day).catch(()=>null),
-    api('/weight/history').catch(()=>null),
-   ]);
-   if(id===serial)dash(d,w,wk,wt);
+  if(page==='profil'){
+   profileScreen();
+   // Silently refresh profile in background
+   api('/profile').then(p=>{if(id===serial){profile=p;cacheSet('profile',p)}}).catch(()=>{});
   }
   if(page==='sains'){const [refs,t]=await Promise.all([api('/references/scientific'),api('/targets/active')]);if(id===serial)science(refs,t)}
  }catch(e){if(id===serial){root.innerHTML=("<div class=\"box card\"><h2>"+tr("Halaman belum termuat")+"</h2><p class=\"error\"></p><button class=\"btn\" id=\"retry\">"+tr("Coba lagi")+"</button></div>");root.querySelector('.error').textContent=e.message;$('#retry').onclick=render}}
 }
 
+function handleResume(){
+ const now=Date.now();
+ if(now-lastResumeAt<1500)return;
+ lastResumeAt=now;
+ if(session()&&!$('#modal').open&&(!location.hash||location.hash==='#hari'))silentRefreshDay();
+}
 window.addEventListener('hashchange',()=>{close();render()});
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&session()&&!$('#modal').open&&(!location.hash||location.hash==='#hari'))render()});
-window.addEventListener('macromate-resume',()=>{if(session()&&!$('#modal').open&&(!location.hash||location.hash==='#hari'))render()});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')handleResume()});
+window.addEventListener('macromate-resume',handleResume);
 render();
 
 let syncing=false;
 setInterval(async()=>{
  const dateField=$('#pickday');
  if(syncing||!dateField||document.hidden||!session()||$('#modal').open||dateField===document.activeElement)return;
- const stamp=serial,selected=day;
  syncing=true;
- try{
-   const [next,w,wk,wt]=await Promise.all([
-    api('/dashboard/daily?date='+selected),
-    api('/water?date='+selected).catch(()=>null),
-    api('/dashboard/weekly?date='+selected).catch(()=>null),
-    api('/weight/history').catch(()=>null),
-   ]);
-   if(stamp===serial&&day===selected&&!$('#modal').open&&$('#pickday')===dateField&&!dateField?._flatpickr?.isOpen&&document.activeElement!==dateField&&JSON.stringify({data:next,water:w,weekly:wk,weight:wt})!==lastDashboard)dash(next,w,wk,wt);
- }catch{}
+ try{await silentRefreshDay()}
  finally{syncing=false}
 },60000);
