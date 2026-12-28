@@ -1,7 +1,7 @@
-import {lang,tr} from './language.js?v=v3-10';
-import {api,esc,fmt,meals,nutrientText,select,today} from './core.js?v=v3-10';
-import {bindVoice,choiceNumber,words} from './voice.js?v=v3-10';
-import {openRecipe} from './log.js?v=v3-10';
+import {lang,tr} from './language.js?v=v4-0';
+import {api,esc,fmt,meals,nutrientText,select,today} from './core.js?v=v4-0';
+import {bindVoice,choiceNumber,words} from './voice.js?v=v4-0';
+import {openRecipe} from './log.js?v=v4-0';
 
 export function plannerScreen(root,profile,onSave){
  if(!profile.biometrics){

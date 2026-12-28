@@ -601,3 +601,242 @@ input.date-control[readonly]{cursor:pointer;background:#fffdf7}
   .cal-day-pill .cal-wd{font-size:.6rem}
   .cal-day-pill .cal-num{font-size:.82rem}
 }
+
+
+/* === v4.0 Dual-Theme System ===
+   Light (Normal) : YAZIO Fresh Botanical + MacroMate Signature Serif
+   Dark Mode      : Nordic Slate Multi-Accent (neutral slate + vibrant semantic colors) */
+
+:root{
+  --ink:#14211b;
+  --ink2:#065f46;
+  --muted:#5c6b63;
+  --paper:#f4f6f4;
+  --card:#ffffff;
+  --line:#e1e7e1;
+  --accent:#10b981;
+  --accent-strong:#059669;
+  --accent-soft:#e6f7f0;
+  --lime:#10b981;
+  --orange:#f97316;
+  --rose:#ec4899;
+  --carbs:#f59e0b;
+  --protein:#3b82f6;
+  --fat:#ec4899;
+  --water:#0ea5e9;
+  --water-soft:#e0f2fe;
+  --fasting:#7c3aed;
+  --fasting-soft:#f3e8ff;
+  --streak:#f59e0b;
+  --streak-soft:#fef3c7;
+  --coral:#ff6b6b;
+  --shadow:0 2px 10px rgba(16,33,27,.04),0 1px 2px rgba(16,33,27,.03);
+}
+body{background:var(--paper);color:var(--ink)}
+header{background:rgba(255,255,255,.9);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.brand span{color:var(--accent)}
+.brandmark{background:linear-gradient(135deg,#059669,#34d399)}
+.brandmark:after{background:#fff}
+nav a.active{box-shadow:inset 0 -2px var(--accent);color:var(--ink2)}
+.card{background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow)}
+.btn{background:var(--accent-strong);color:#fff;box-shadow:0 4px 12px rgba(5,150,105,.22)}
+.btn:hover{background:#047857}
+.pale{background:var(--accent-soft);color:var(--ink2)}
+.ghost,.icon{border-color:#d6dfd6;background:#fff}
+.ghost:hover,.icon:hover{background:#eef3ee}
+.welcome h1 em,h1 em{color:var(--accent-strong)}
+.badge{background:var(--accent-soft);color:var(--ink2);border:1px solid #b7e4d1}
+
+/* Light Mode YAZIO Hero */
+.yazio-hero{
+  background:linear-gradient(145deg,#ffffff 0%,#f0faf5 100%);
+  color:var(--ink);border:1px solid #cde9dc;
+  box-shadow:0 10px 30px rgba(16,185,129,.08);
+}
+.yazio-hero .eyebrow{color:var(--muted)}
+.yazio-side-stat strong{color:var(--ink)}
+.yazio-side-stat small{color:var(--muted)}
+.yazio-ring{
+  background:conic-gradient(var(--accent) var(--pct),#ddeae3 0);
+  box-shadow:0 8px 24px rgba(16,185,129,.18);
+}
+.yazio-ring.is-over{background:conic-gradient(var(--coral) var(--pct),#f6dde0 0)}
+.yazio-ring-core{background:#ffffff}
+.yazio-ring-core strong{color:var(--accent-strong)}
+.yazio-ring.is-over .yazio-ring-core strong{color:#dc2626}
+.yazio-ring-core span{color:var(--muted)}
+.yazio-pct{background:var(--accent-soft);color:var(--accent-strong)}
+.yazio-macro-strip{border-top:1px solid #dfeae4}
+.yazio-macro-strip>div p{color:var(--ink)}
+.yazio-macro-strip .track{background:#e7eee9}
+.yazio-macro-strip>div:nth-child(1) .track i{background:var(--carbs)!important}
+.yazio-macro-strip>div:nth-child(2) .track i{background:var(--protein)!important}
+.yazio-macro-strip>div:nth-child(3) .track i{background:var(--fat)!important}
+
+/* Light Mode Semantic Cards */
+.water-bar i{background:linear-gradient(90deg,#38bdf8,#0ea5e9)}
+.water-panel{border-top:3px solid var(--water)}
+.fasting-card{border-top:3px solid var(--fasting)}
+.fasting-bar i{background:linear-gradient(90deg,#a78bfa,#7c3aed)}
+.gamify-card,.cal-strip-card{border-top:3px solid var(--streak)}
+.streak-badge strong{color:#92400e}
+.insights-card{border-top:3px solid var(--accent)}
+.cal-day-pill.done .cal-ind{background:var(--accent);border-color:var(--accent)}
+.cal-day-pill.today{border-color:var(--accent)}
+.cal-day-pill.selected{background:var(--accent-strong);border-color:var(--accent-strong);color:#e6f7f0}
+.cal-day-pill.selected .cal-ind{background:#fff;border-color:#fff}
+.goal-pill.done{background:var(--accent-soft);border-color:#86efac;color:var(--ink2)}
+.week i{background:#86efac}
+.week div:last-child i{background:var(--accent-strong)}
+.tabs.tabs-4{background:#ebf0eb}
+.tabs.tabs-4 button.active{background:#fff;color:var(--ink2);box-shadow:0 2px 6px rgba(16,33,27,.08)}
+
+/* Light Mode Login / Signup */
+.welcome{gap:clamp(28px,5vw,64px);margin:clamp(28px,6vh,68px) 0}
+.authbox{
+  max-width:460px;background:var(--card);border:1px solid var(--line);
+  border-radius:26px;padding:clamp(24px,3.5vw,38px);box-shadow:0 14px 36px rgba(16,33,27,.06);
+}
+.poster{
+  background:linear-gradient(155deg,#064e3b 0%,#0f766e 100%);
+  border-radius:28px;border:1px solid rgba(255,255,255,.1);
+  box-shadow:0 18px 42px rgba(6,78,59,.18);
+}
+.poster .eyebrow{color:#a7f3d0}
+.poster .display em{color:#a7f3d0}
+
+/* ========== DARK MODE: NORDIC SLATE MULTI-ACCENT ========== */
+:root[data-theme="dark"]{
+  --ink:#f1f5f9;
+  --ink2:#6ee7b7;
+  --muted:#94a3b8;
+  --paper:#0d1017;
+  --card:#161b24;
+  --line:#262f3f;
+  --accent:#34d399;
+  --accent-strong:#10b981;
+  --accent-soft:rgba(52,211,153,.14);
+  --lime:#34d399;
+  --orange:#fb923c;
+  --rose:#f472b6;
+  --carbs:#fbbf24;
+  --protein:#60a5fa;
+  --fat:#f472b6;
+  --water:#38bdf8;
+  --water-soft:rgba(56,189,248,.14);
+  --fasting:#a78bfa;
+  --fasting-soft:rgba(167,139,250,.14);
+  --streak:#fb923c;
+  --streak-soft:rgba(251,146,60,.15);
+  --coral:#ff6b6b;
+  --shadow:0 6px 22px rgba(0,0,0,.32);
+  color-scheme:dark;
+}
+:root[data-theme="dark"] body{background:var(--paper);color:var(--ink)}
+:root[data-theme="dark"] header{background:rgba(13,16,23,.88);border-bottom-color:var(--line)}
+:root[data-theme="dark"] .brand span{color:var(--accent)}
+:root[data-theme="dark"] .brandmark{background:linear-gradient(135deg,#10b981,#38bdf8)}
+:root[data-theme="dark"] .brandmark:after{background:#0d1017}
+:root[data-theme="dark"] nav a.active{box-shadow:inset 0 -2px var(--accent);color:#fff}
+:root[data-theme="dark"] .card{background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow)}
+:root[data-theme="dark"] .btn{background:var(--accent);color:#062118;box-shadow:0 6px 18px rgba(52,211,153,.22)}
+:root[data-theme="dark"] .btn:hover{background:#4ee2ac}
+:root[data-theme="dark"] .pale{background:var(--accent-soft);color:#a7f3d0}
+:root[data-theme="dark"] .ghost,:root[data-theme="dark"] .icon{background:#1b2230;border-color:#2e3a4e;color:var(--ink)}
+:root[data-theme="dark"] .ghost:hover,:root[data-theme="dark"] .icon:hover{background:#232c3d;border-color:#3f4f69}
+:root[data-theme="dark"] .link{color:var(--water)}
+:root[data-theme="dark"] .welcome h1 em,:root[data-theme="dark"] h1 em{color:var(--accent)}
+:root[data-theme="dark"] input:not([type=checkbox]),:root[data-theme="dark"] select,:root[data-theme="dark"] textarea{background:#10141c;border-color:#2e3a4e;color:var(--ink)}
+:root[data-theme="dark"] input::placeholder,:root[data-theme="dark"] textarea::placeholder{color:#64748b}
+:root[data-theme="dark"] input.date-control[readonly]{background:#10141c;border-color:#2e3a4e;color:var(--ink)}
+:root[data-theme="dark"] dialog,:root[data-theme="dark"] #modal{background:#161b24;border-color:#2e3a4e;color:var(--ink)}
+:root[data-theme="dark"] dialog::backdrop{background:rgba(5,7,11,.78);backdrop-filter:blur(4px)}
+:root[data-theme="dark"] .badge{background:rgba(56,189,248,.14);color:#7dd3fc;border:1px solid rgba(56,189,248,.28)}
+:root[data-theme="dark"] #notice{background:#f1f5f9;color:#0d1017}
+
+/* Dark Mode Nordic Slate Hero */
+:root[data-theme="dark"] .yazio-hero{
+  background:radial-gradient(circle at 50% 0%,rgba(52,211,153,.11),transparent 62%),linear-gradient(160deg,#181f2b 0%,#121720 100%);
+  border:1px solid #2a3447;color:var(--ink);
+}
+:root[data-theme="dark"] .yazio-hero .eyebrow{color:#94a3b8}
+:root[data-theme="dark"] .yazio-side-stat strong{color:#f8fafc}
+:root[data-theme="dark"] .yazio-side-stat small{color:#94a3b8}
+:root[data-theme="dark"] .yazio-ring{
+  background:conic-gradient(var(--accent) var(--pct),rgba(148,163,184,.18) 0);
+  box-shadow:0 0 32px rgba(52,211,153,.14);
+}
+:root[data-theme="dark"] .yazio-ring.is-over{
+  background:conic-gradient(var(--coral) var(--pct),rgba(148,163,184,.18) 0);
+  box-shadow:0 0 32px rgba(255,107,107,.16);
+}
+:root[data-theme="dark"] .yazio-ring-core{background:#121720}
+:root[data-theme="dark"] .yazio-ring-core strong{color:#f8fafc}
+:root[data-theme="dark"] .yazio-ring.is-over .yazio-ring-core strong{color:var(--coral)}
+:root[data-theme="dark"] .yazio-ring-core span{color:#94a3b8}
+:root[data-theme="dark"] .yazio-pct{background:var(--accent-soft);color:var(--accent)}
+:root[data-theme="dark"] .yazio-macro-strip{border-top-color:#262f3f}
+:root[data-theme="dark"] .yazio-macro-strip>div p{color:#e2e8f0}
+:root[data-theme="dark"] .yazio-macro-strip .track{background:#232c3d}
+
+/* Dark Mode Semantic Accents */
+:root[data-theme="dark"] .water-panel{border-top-color:var(--water)}
+:root[data-theme="dark"] .water-bar{background:#232c3d}
+:root[data-theme="dark"] .water-bar i{background:linear-gradient(90deg,#0ea5e9,#38bdf8)}
+:root[data-theme="dark"] .fasting-card{border-top-color:var(--fasting)}
+:root[data-theme="dark"] .fasting-bar{background:#232c3d}
+:root[data-theme="dark"] .fasting-bar i{background:linear-gradient(90deg,#8b5cf6,#c4b5fd)}
+:root[data-theme="dark"] .gamify-card,:root[data-theme="dark"] .cal-strip-card{border-top-color:var(--streak)}
+:root[data-theme="dark"] .streak-badge strong{color:#fdba74}
+:root[data-theme="dark"] .insights-card{border-top-color:var(--water)}
+:root[data-theme="dark"] .cal-nav-btn{background:#10141c;border-color:#262f3f;color:#e2e8f0}
+:root[data-theme="dark"] .cal-nav-btn:hover:not(:disabled){background:#232c3d}
+:root[data-theme="dark"] .cal-day-pill{background:#10141c;border-color:#262f3f;color:#94a3b8}
+:root[data-theme="dark"] .cal-day-pill .cal-num{color:#e2e8f0}
+:root[data-theme="dark"] .cal-day-pill.done .cal-ind{background:var(--accent);border-color:var(--accent)}
+:root[data-theme="dark"] .cal-day-pill.today{border-color:var(--water)}
+:root[data-theme="dark"] .cal-day-pill.selected{background:var(--coral);border-color:var(--coral);color:#2b0a0a}
+:root[data-theme="dark"] .cal-day-pill.selected .cal-num{color:#1f0707}
+:root[data-theme="dark"] .cal-day-pill.selected .cal-ind{background:#1f0707;border-color:#1f0707}
+:root[data-theme="dark"] .goal-pill{background:#10141c;border-color:#262f3f;color:#94a3b8}
+:root[data-theme="dark"] .goal-pill.done{background:var(--accent-soft);border-color:rgba(52,211,153,.4);color:#a7f3d0}
+:root[data-theme="dark"] .week i{background:#3b82f6}
+:root[data-theme="dark"] .week div:last-child i{background:var(--accent)}
+:root[data-theme="dark"] .week b{color:#e2e8f0}
+:root[data-theme="dark"] .tabs,:root[data-theme="dark"] .tabs.tabs-4{background:#0d1017;border-color:#262f3f}
+:root[data-theme="dark"] .tabs button{color:#94a3b8}
+:root[data-theme="dark"] .tabs button.active{background:var(--card);color:#f8fafc;border:1px solid #334155}
+:root[data-theme="dark"] .draft{background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.3);color:#fde68a}
+:root[data-theme="dark"] .tile-0{background:rgba(251,191,36,.14);color:#fcd34d}
+:root[data-theme="dark"] .tile-1{background:rgba(52,211,153,.14);color:#6ee7b7}
+:root[data-theme="dark"] .tile-2{background:rgba(96,165,250,.14);color:#93c5fd}
+:root[data-theme="dark"] .tile-3{background:rgba(244,114,182,.14);color:#f9a8d4}
+:root[data-theme="dark"] .calai-dropzone{background:#10141c;border-color:#2e3a4e}
+:root[data-theme="dark"] .calai-corner{border-color:var(--accent)}
+:root[data-theme="dark"] .calai-card{background:#10141c;border-color:#2a3447}
+:root[data-theme="dark"] .calai-stat{background:#161b24;border-color:#262f3f}
+:root[data-theme="dark"] .calai-stat-kcal{border-top-color:var(--coral)}
+:root[data-theme="dark"] .calai-stat-carbs{border-top-color:var(--carbs)}
+:root[data-theme="dark"] .calai-stat-protein{border-top-color:var(--protein)}
+:root[data-theme="dark"] .calai-stat-fat{border-top-color:var(--fat)}
+:root[data-theme="dark"] .calai-stat-fiber{border-top-color:var(--accent)}
+:root[data-theme="dark"] .flatpickr-calendar{background:#161b24;border-color:#2e3a4e;color:#f1f5f9}
+:root[data-theme="dark"] .flatpickr-day:hover{background:#232c3d;border-color:#232c3d}
+:root[data-theme="dark"] .flatpickr-day.selected{background:var(--accent);border-color:var(--accent);color:#062118}
+:root[data-theme="dark"] #language-options{background:#161b24;border-color:#2e3a4e}
+:root[data-theme="dark"] #language-options button[aria-pressed=true]{background:#232c3d}
+
+/* Dark Mode Login / Signup (Nordic Slate) */
+:root[data-theme="dark"] .authbox{
+  background:var(--card);border:1px solid var(--line);
+  box-shadow:0 20px 50px rgba(0,0,0,.45);
+}
+:root[data-theme="dark"] .poster{
+  background:radial-gradient(circle at 80% 20%,rgba(56,189,248,.16),transparent 52%),radial-gradient(circle at 20% 85%,rgba(52,211,153,.14),transparent 55%),linear-gradient(155deg,#181f2c 0%,#10141c 100%);
+  border:1px solid #2b364a;
+  box-shadow:0 24px 54px rgba(0,0,0,.5);
+}
+:root[data-theme="dark"] .poster .eyebrow{color:#7dd3fc}
+:root[data-theme="dark"] .poster .display{color:#f8fafc}
+:root[data-theme="dark"] .poster .display em{color:var(--accent)}
+:root[data-theme="dark"] .poster-foot{border-top-color:#2b364a;color:#94a3b8}

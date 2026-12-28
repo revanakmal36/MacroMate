@@ -1,10 +1,10 @@
-import './tanya-gizi.js?v=v3-10';
-import {tr,lang,locale,setLanguage} from './language.js?v=v3-10';
-import {$,esc,fmt,nutrientText,today,defaultMealType,meals,sources,field,select,session,setSession,api,modal,close,notice,submit,dateText,cacheGet,cacheSet,cacheClearAll} from './core.js?v=v3-10';
-import {openLog,reviewDraft,setScanProvider,prefetchCatalog,setRecentFoods} from './log.js?v=v3-10';
-import {plannerScreen} from './planner.js?v=v3-10';
-import {refreshReminder,reminderSettings} from './reminder.js?v=v3-10';
-import {mountFastingCard} from './fasting.js?v=v3-10';
+import './tanya-gizi.js?v=v4-0';
+import {tr,lang,locale,setLanguage} from './language.js?v=v4-0';
+import {$,esc,fmt,nutrientText,today,defaultMealType,meals,sources,field,select,session,setSession,api,modal,close,notice,submit,dateText,cacheGet,cacheSet,cacheClearAll} from './core.js?v=v4-0';
+import {openLog,reviewDraft,setScanProvider,prefetchCatalog,setRecentFoods} from './log.js?v=v4-0';
+import {plannerScreen} from './planner.js?v=v4-0';
+import {refreshReminder,reminderSettings} from './reminder.js?v=v4-0';
+import {mountFastingCard} from './fasting.js?v=v4-0';
 let day=today(),profile,serial=0,lastDashboard='',workoutState={goal:'',q:'',data:null},curBundle=null,lastResumeAt=0;
 const words=(id,en)=>lang==='en'?en:id;
 const routes={
@@ -60,7 +60,7 @@ function applyTheme(mode,persist=true){
  else delete document.documentElement.dataset.theme;
  if(persist)try{localStorage.setItem('macromate-theme',mode)}catch{}
  const meta=document.querySelector('meta[name=theme-color]');
- if(meta)meta.content=dark?'#111815':'#233c30';
+ if(meta)meta.content=dark?'#0d1017':'#f4f6f4';
  if(themeBtn){
   themeBtn.textContent=dark?'☀':'☾';
   const lbl=dark?words('Aktifkan mode terang','Switch to light mode'):words('Aktifkan mode gelap','Switch to dark mode');
