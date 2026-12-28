@@ -131,6 +131,19 @@ class QuickMeal(Model):
     fiber_g: float | None = Field(default=None, ge=0, le=200)
 
 
+class PresetMealCreate(Model):
+    request_id: str | None = Field(default=None, min_length=8, max_length=128)
+    preset_id: str = Field(min_length=1, max_length=80)
+    meal_type: MealType
+    logged_date: date
+    multiplier: float = Field(default=1.0, ge=0.25, le=3.0)
+
+
+class CopyYesterdayMeal(Model):
+    target_date: date
+    meal_type: MealType
+
+
 class DuplicateMeal(Model):
     logged_date: date | None = None
     meal_type: MealType | None = None

@@ -62,7 +62,7 @@ async def security_headers(request: Request, call_next):
     elif path.startswith("/vendor/") or path.endswith(".svg") or ("v" in request.query_params and path.endswith((".js", ".css"))):
         response.headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")
     elif path in ("/", "/index.html"):
-        response.headers.setdefault("Cache-Control", "public, max-age=60, stale-while-revalidate=300")
+        response.headers.setdefault("Cache-Control", "no-cache")
     return response
 
 

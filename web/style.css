@@ -408,3 +408,47 @@ input.date-control[readonly]{cursor:pointer;background:#fffdf7}
 .quick-macros summary{cursor:pointer;font-size:.86rem;font-weight:600;color:var(--muted)}
 .quick-macro-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
 @media(max-width:520px){.quick-macro-grid{grid-template-columns:1fr}.tabs.tabs-4 button{font-size:.76rem;padding:7px 4px}}
+
+/* === v3.7 Gamification, Presets, Insights & Fasting === */
+.gamify-card{margin:0 0 16px;padding:14px 16px;display:grid;gap:10px}
+.gamify-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.streak-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.streak-badge{display:inline-flex;align-items:center;gap:6px;font-size:.96rem}
+.day-strip{display:flex;gap:5px;align-items:center}
+.day-dot{
+  width:26px;height:26px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;
+  font-size:.72rem;font-weight:700;border:1px solid var(--line);color:var(--muted);background:var(--paper);
+}
+.day-dot.done{background:var(--lime);color:#142419;border-color:transparent}
+.day-dot.today{outline:2px solid var(--ink);outline-offset:1px}
+:root[data-theme="dark"] .day-dot.done{background:#9be04e;color:#0d1612}
+.goals-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--line)}
+.goal-pills{display:flex;flex-wrap:wrap;gap:6px}
+.goal-pill{
+  font-size:.76rem;padding:4px 10px;border-radius:99px;border:1px solid var(--line);
+  color:var(--muted);background:var(--paper);
+}
+.goal-pill.done{background:#e5f2d3;border-color:#a8d472;color:#1d3a1f;font-weight:700}
+:root[data-theme="dark"] .goal-pill{background:#15201b;border-color:#3a5247}
+:root[data-theme="dark"] .goal-pill.done{background:#233d27;border-color:#74b34a;color:#d8f3a2}
+
+.copy-yest-btn{padding:6px 10px;font-size:.76rem;white-space:nowrap}
+
+.tabs.tabs-5{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px}
+.tabs.tabs-5 button{padding:8px 4px;font-size:.78rem;white-space:nowrap}
+.preset-controls{display:flex;gap:8px;align-items:center;margin:8px 0 6px;flex-wrap:wrap}
+.preset-controls input{flex:1;min-width:160px}
+.preset-mult{display:flex;gap:4px}
+.preset-log-btn{padding:7px 12px;font-size:.8rem;white-space:nowrap;flex:none}
+
+.fasting-modes{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px}
+.fasting-bar{height:8px;background:var(--line);border-radius:99px;overflow:hidden;margin:6px 0 10px}
+.fasting-bar i{display:block;height:100%;background:var(--lime);border-radius:99px;transition:width .4s ease}
+.fasting-actions{display:flex;gap:8px;flex-wrap:wrap}
+.fasting-actions button{padding:7px 14px;font-size:.82rem}
+.fasting-hist{margin-top:8px;padding-top:6px;border-top:1px solid var(--line)}
+
+@media(max-width:520px){
+  .tabs.tabs-5 button{font-size:.7rem;padding:7px 2px}
+  .copy-yest-btn{padding:5px 8px;font-size:.72rem}
+}
