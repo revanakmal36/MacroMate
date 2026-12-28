@@ -1,5 +1,5 @@
-import {lang} from './language.js?v=v4-0';
-import {api} from './core.js?v=v4-0';
+import {lang} from './language.js?v=v4-1';
+import {api} from './core.js?v=v4-1';
 export const words=(id,en)=>lang==='en'?en:id;
 const numberWords=['satu|one|first|pertama','dua|two|second|kedua','tiga|three|third|ketiga','empat|four|fourth|keempat','lima|five|fifth|kelima','enam|six|sixth|keenam','tujuh|seven|seventh|ketujuh','delapan|eight|eighth|kedelapan'];
 export function choiceNumber(value){
@@ -64,11 +64,12 @@ export function bindVoice(button,status,accept){
       const res=await api('/voice/transcribe','POST',form);
       done(res?.text?.trim()||'','no-speech');
      }catch(err){
-      done('',err?.message?'unavailable':'no-speech');
+      if(status.isConnected&&err?.message){status.textContent=err.message;ended=true;button.setAttribute('aria-pressed','false');return;}
+      done('','no-speech');
      }
     };
-    mediaRec.start();
-    if(status.isConnected)status.textContent=words('Merekam suara… ucapkan lalu ketuk tombol lagi (maks 6 dtk)','Recording… speak then tap button again (max 6s)');
+    mediaRec.start(250);
+    if(status.isConnected)status.textContent=words('🔴 Merekam suara… ucapkan bahan lalu ketuk tombol lagi (maks 6 dtk)','🔴 Recording… speak ingredient then tap button again (max 6s)');
     clearTimeout(timer);
     timer=setTimeout(()=>{if(mediaRec&&mediaRec.state==='recording')mediaRec.stop()},6000);
    }catch(err){

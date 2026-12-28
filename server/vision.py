@@ -36,6 +36,8 @@ VISION_RESPONSE_SCHEMA = {
                     "weight_g": {"type": "NUMBER"},
                     "optional": {"type": "BOOLEAN"},
                     "search_en": {"type": "STRING"},
+                    "x": {"type": "NUMBER"},
+                    "y": {"type": "NUMBER"},
                     "per_100g": {
                         "type": "OBJECT",
                         "properties": {
@@ -48,7 +50,7 @@ VISION_RESPONSE_SCHEMA = {
                         "required": ["calories", "carbs_g", "protein_g", "fat_g", "fiber_g"],
                     },
                 },
-                "required": ["item_name", "cooking_method", "weight_g", "optional", "search_en", "per_100g"],
+                "required": ["item_name", "cooking_method", "weight_g", "optional", "search_en", "x", "y", "per_100g"],
             },
         }
     },
@@ -137,7 +139,9 @@ beri, atau bahan kerupuk. Bedakan oats kering dan bubur oatmeal matang. Telur ut
 sekitar 50 g tanpa cangkang per butir; perkirakan jumlah yang terlihat. Laporkan hidangan atau komponennya
 tanpa menghitung telur/lauk dua kali. optional=false untuk bahan jelas, true jika identitas meragukan.
 Untuk setiap bahan isi per_100g dengan estimasi kalori (kkal), karbohidrat, protein, lemak, dan serat (gram) per 100 gram sesuai kondisi saat disajikan.
-search_en adalah kata pencarian Inggris pendek (bahan dan olahan yang terlihat), untuk pencocokan USDA."""
+search_en adalah kata pencarian Inggris pendek (bahan dan olahan yang terlihat), untuk pencocokan USDA.
+Berlaku juga untuk minuman (kopi, montblanc, teh, susu, jus, boba, smoothie): isi berat cairan dalam gram (1 ml ≈ 1 g).
+Untuk setiap bahan/minuman, isi x dan y (angka 10 sampai 90) sebagai titik koordinat persentase pusat bahan tersebut pada foto (x=0 kiri ke 100 kanan, y=0 atas ke 100 bawah)."""
 
 
 def _strip_json_fences(text: str) -> str:
@@ -279,6 +283,11 @@ def _normalize_vision_payload(raw: str) -> dict:
             calories = carbs_g * 4.0 + protein_g * 4.0 + fat_g * 9.0
         calories = round(_clamp(calories, 0.0, 1000.0), 1)
 
+        raw_x = entry.get("x")
+        raw_y = entry.get("y")
+        pin_x = round(_clamp(_to_float(raw_x, 50.0), 10.0, 90.0), 1) if raw_x is not None else None
+        pin_y = round(_clamp(_to_float(raw_y, 50.0), 12.0, 88.0), 1) if raw_y is not None else None
+
         normalized.append(
             {
                 "item_name": item_name,
@@ -286,6 +295,8 @@ def _normalize_vision_payload(raw: str) -> dict:
                 "weight_g": weight_g,
                 "optional": optional,
                 "search_en": search_en,
+                "x": pin_x,
+                "y": pin_y,
                 "per_100g": {
                     "calories": calories,
                     "carbs_g": carbs_g,
@@ -302,13 +313,14 @@ def _normalize_vision_payload(raw: str) -> dict:
 def clean_image(raw):
     try:
         with Image.open(io.BytesIO(raw)) as image:
-            if image.format not in ("JPEG", "WEBP", "PNG") or max(image.size) > 800:
-                raise ValueError()
+            img = ImageOps.exif_transpose(image).convert("RGB")
+            if max(img.size) > 640:
+                img.thumbnail((640, 640), Image.Resampling.LANCZOS)
             out = io.BytesIO()
-            ImageOps.exif_transpose(image).convert("RGB").save(out, "JPEG", quality=85)
+            img.save(out, "JPEG", quality=78, optimize=True)
             return out.getvalue()
     except (ValueError, OSError, UnidentifiedImageError, Image.DecompressionBombError):
-        raise HTTPException(422, "Gunakan JPEG, WebP atau PNG dengan sisi terpanjang 800 piksel.")
+        raise HTTPException(422, "Format gambar tidak dapat dibaca. Gunakan foto JPEG, PNG, atau WebP.")
 
 
 async def groq_result_async(image, prompt=PROMPT, schema=VisionResult):
@@ -361,29 +373,28 @@ async def gemini_result_async(image, prompt=PROMPT, schema=VisionResult):
             "temperature": 0,
             "responseMimeType": "application/json",
             "responseSchema": response_schema,
-            "maxOutputTokens": 8192,
+            "maxOutputTokens": 2048,
+            "thinkingConfig": {"thinkingBudget": 0},
         },
     }
     api_key = os.environ["GEMINI_API_KEY"].strip()
-    discovered = await discover_gemini_models(api_key)
-    models = list(dict.fromkeys([*models, *discovered]))
     last_status = 503
     last_detail = "Layanan foto Gemini sedang sibuk. Coba lagi beberapa detik lagi atau catat manual."
     saw_rate_limit = False
 
-    async with httpx.AsyncClient(timeout=httpx.Timeout(60, connect=8)) as client:
+    async with httpx.AsyncClient(timeout=httpx.Timeout(22, connect=5)) as client:
         for idx, m in enumerate(models):
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
             try:
                 response = await client.post(url, headers={"x-goog-api-key": api_key}, json=base_payload)
                 if response.status_code == 400:
-                    # Retry without responseSchema if a preview model rejects schema constraints
+                    # Retry without thinkingConfig/responseSchema if a model rejects them
                     fallback_payload = {
                         **base_payload,
                         "generationConfig": {
                             "temperature": 0,
                             "responseMimeType": "application/json",
-                            "maxOutputTokens": 8192,
+                            "maxOutputTokens": 2048,
                         },
                     }
                     response = await client.post(url, headers={"x-goog-api-key": api_key}, json=fallback_payload)
@@ -461,15 +472,17 @@ async def transcribe_audio_async(audio_bytes: bytes, mime_type: str = "audio/web
                 ],
             }
         ],
-        "generationConfig": {"temperature": 0, "maxOutputTokens": 512},
+        "generationConfig": {"temperature": 0, "maxOutputTokens": 256, "thinkingConfig": {"thinkingBudget": 0}},
     }
     api_key = os.environ["GEMINI_API_KEY"].strip()
-    models = list(dict.fromkeys([*gemini_model_chain(), *(await discover_gemini_models(api_key))]))
-    async with httpx.AsyncClient(timeout=httpx.Timeout(30, connect=6)) as client:
+    models = gemini_model_chain()
+    async with httpx.AsyncClient(timeout=httpx.Timeout(15, connect=5)) as client:
         for idx, m in enumerate(models):
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
             try:
                 res = await client.post(url, headers={"x-goog-api-key": api_key}, json=payload)
+                if res.status_code == 400:
+                    res = await client.post(url, headers={"x-goog-api-key": api_key}, json={**payload, "generationConfig": {"temperature": 0, "maxOutputTokens": 256}})
                 if res.status_code in (404, 429, 500, 502, 503, 504):
                     if idx < len(models) - 1:
                         await asyncio.sleep(0.5)

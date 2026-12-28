@@ -1007,6 +1007,8 @@ def _candidate_from_food(item, food):
         cooking_method=item.cooking_method,
         weight_g=item.weight_g,
         optional=item.optional,
+        x=item.x,
+        y=item.y,
         data_source_label=source_label,
         per_100g=density,
         **{k: round(food[k] * item.weight_g / 100, 2) for k in NUTRIENTS},
@@ -1138,9 +1140,9 @@ async def scan(
         prov_label = "Gemini" if active_prov == "gemini" else "Groq"
         raise HTTPException(422, f"Setujui pengiriman foto ke {prov_label} untuk pemindaian ini.")
     day = checked_day(logged_date)
-    raw = await file.read(2_000_001)
-    if len(raw) > 2_000_000:
-        raise HTTPException(413, "Ukuran foto maksimal 2 MB.")
+    raw = await file.read(10_000_001)
+    if len(raw) > 10_000_000:
+        raise HTTPException(413, "Ukuran foto maksimal 10 MB.")
     image = vision.clean_image(raw)
     usage_day = str(today())
     scan_limit = int(os.getenv("SCAN_LIMIT", "10"))

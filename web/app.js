@@ -1,10 +1,10 @@
-import './tanya-gizi.js?v=v4-0';
-import {tr,lang,locale,setLanguage} from './language.js?v=v4-0';
-import {$,esc,fmt,nutrientText,today,defaultMealType,meals,sources,field,select,session,setSession,api,modal,close,notice,submit,dateText,cacheGet,cacheSet,cacheClearAll} from './core.js?v=v4-0';
-import {openLog,reviewDraft,setScanProvider,prefetchCatalog,setRecentFoods} from './log.js?v=v4-0';
-import {plannerScreen} from './planner.js?v=v4-0';
-import {refreshReminder,reminderSettings} from './reminder.js?v=v4-0';
-import {mountFastingCard} from './fasting.js?v=v4-0';
+import './tanya-gizi.js?v=v4-1';
+import {tr,lang,locale,setLanguage} from './language.js?v=v4-1';
+import {$,esc,fmt,nutrientText,today,defaultMealType,meals,sources,field,select,session,setSession,api,modal,close,notice,submit,dateText,cacheGet,cacheSet,cacheClearAll} from './core.js?v=v4-1';
+import {openLog,reviewDraft,setScanProvider,prefetchCatalog,setRecentFoods} from './log.js?v=v4-1';
+import {plannerScreen} from './planner.js?v=v4-1';
+import {refreshReminder,reminderSettings} from './reminder.js?v=v4-1';
+import {mountFastingCard} from './fasting.js?v=v4-1';
 let day=today(),profile,serial=0,lastDashboard='',workoutState={goal:'',q:'',data:null},curBundle=null,lastResumeAt=0;
 const words=(id,en)=>lang==='en'?en:id;
 const routes={

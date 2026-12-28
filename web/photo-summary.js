@@ -1,11 +1,12 @@
-import {tr} from './language.js?v=v4-0';
-import {api,esc,fmt} from './core.js?v=v4-0';
-import {words} from './voice.js?v=v4-0';
+import {tr} from './language.js?v=v4-1';
+import {api,esc,fmt} from './core.js?v=v4-1';
+import {words} from './voice.js?v=v4-1';
 
 export function photoPanel(){
  return `<section class="scan-card calai-card" aria-label="${words('Pratinjau gizi foto','Photo nutrition preview')}">
   <div class="scan-frame calai-hero-photo" hidden>
    <img class="scan-image" alt="${words('Foto makanan yang dipindai','Scanned meal photo')}">
+   <div class="calai-pins" id="scan-pins"></div>
    <span class="calai-pill calai-pill-verified">✓ ${words('Terverifikasi Database Gizi','Verified Nutrition DB')}</span>
    <span class="calai-pill calai-pill-kcal" id="scan-kcal-pill">— ${tr('kkal')}</span>
   </div>
@@ -22,7 +23,7 @@ export function photoPanel(){
    </div>
    <dl id="scan-facts" class="scan-facts calai-macros"></dl>
    <p id="scan-coverage" class="fine"></p>
-   <small class="calai-hint">${words('Ubah berat total untuk menyesuaikan seluruh bahan secara proporsional.','Edit total weight to scale all selected ingredients proportionally.')}</small>
+   <small class="calai-hint">${words('Ketuk pin pada foto untuk menyorot bahan, atau ubah berat total untuk menyesuaikan semua bahan.','Tap any pin on the photo to highlight an ingredient, or edit total weight to scale all items.')}</small>
   </div>
  </section>`;
 }
@@ -45,6 +46,28 @@ export function summary(rows){
  const totals=Object.fromEntries(keys.map(k=>[k,known.length&&known.every(r=>r.per_100g[k]!=null)?known.reduce((sum,r)=>sum+r.per_100g[k]*r.grams/100,0):null]));
  return {chosen,known,totals,grams:chosen.reduce((sum,r)=>sum+r.grams,0)};
 }
+function renderPins(editor){
+ const box=document.querySelector('#scan-pins');
+ if(!box)return;
+ const fallbacks=[[30,38],[68,42],[48,66],[26,64],[72,66],[50,32]];
+ const active=editor.rows.map((r,idx)=>({r,idx})).filter(({r})=>r.checked&&r.grams>0).slice(0,8);
+ box.innerHTML=active.map(({r,idx},k)=>{
+  const fb=fallbacks[k%fallbacks.length];
+  const x=Math.max(14,Math.min(86,Number.isFinite(Number(r.x))?Number(r.x):fb[0]));
+  const y=Math.max(20,Math.min(84,Number.isFinite(Number(r.y))?Number(r.y):fb[1]));
+  const kcal=r.per_100g?.calories!=null?Math.round(r.per_100g.calories*r.grams/100):null;
+  const align=x>64?'pin-left':x<34?'pin-right':'';
+  return `<button type="button" class="calai-pin ${align}" data-pin-row="${idx}" style="left:${x}%;top:${y}%" title="${esc(r.item_name)}"><span class="calai-pin-dot"></span><span class="calai-pin-tag"><b>${esc(r.item_name)}</b>${kcal!=null?` <small>${fmt(kcal)} ${tr('kkal')}</small>`:''}</span></button>`;
+ }).join('');
+ box.querySelectorAll('[data-pin-row]').forEach(btn=>btn.onclick=()=>{
+  const rowEl=document.querySelector(`[data-basket-row="${btn.dataset.pinRow}"]`);
+  if(!rowEl)return;
+  rowEl.scrollIntoView({behavior:'smooth',block:'center'});
+  rowEl.classList.remove('pin-flash');
+  void rowEl.offsetWidth;
+  rowEl.classList.add('pin-flash');
+ });
+}
 export function updateSummary(editor){
  const facts=document.querySelector('#scan-facts');
  if(!facts)return;
@@ -52,6 +75,7 @@ export function updateSummary(editor){
  document.querySelector('#scan-names').textContent=chosen.map(r=>r.item_name).join(' · ')||words('Belum ada bahan terpilih','No ingredients selected');
  const pill=document.querySelector('#scan-kcal-pill');
  if(pill)pill.textContent=(totals.calories==null?'—':fmt(totals.calories,0))+' '+tr('kkal');
+ renderPins(editor);
  const partial=known.length>0&&known.length<chosen.length;
  const cards=[
   ['calories',partial?words('Kalori*','Calories*'):words('Kalori','Calories'),'kkal','calai-stat-kcal'],

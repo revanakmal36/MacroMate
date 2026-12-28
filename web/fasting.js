@@ -1,5 +1,5 @@
-import {lang,locale} from './language.js?v=v4-0';
-import {esc,notice} from './core.js?v=v4-0';
+import {lang,locale} from './language.js?v=v4-1';
+import {esc,notice} from './core.js?v=v4-1';
 
 const STATE_KEY='mm-fasting-state';
 const HIST_KEY='mm-fasting-history';

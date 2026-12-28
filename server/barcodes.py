@@ -216,7 +216,7 @@ async def search_official_off(query: str) -> dict | None:
         return None
     headers = {"User-Agent": "MacroMate/3.7 (global-nutrition-journal)"}
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(4.5, connect=2.0)) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(2.5, connect=1.2)) as client:
             res = await client.get(
                 "https://world.openfoodfacts.org/cgi/search.pl",
                 params={

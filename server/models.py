@@ -177,6 +177,8 @@ class Detection(Model):
     cooking_method: str = Field(max_length=60)
     weight_g: float = Field(gt=0, le=3000)
     optional: bool
+    x: float | None = Field(default=None, ge=0, le=100)
+    y: float | None = Field(default=None, ge=0, le=100)
 
 
 class VisionResult(Model):
