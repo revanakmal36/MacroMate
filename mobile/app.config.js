@@ -7,11 +7,15 @@ module.exports = {
   },
   name: 'VibeFuel',
   slug: 'rasa-jurnal',
-  version: '1.1.0',
+  version: '1.2.0',
   orientation: 'portrait',
+  splash: {
+    backgroundColor: '#233C30',
+    resizeMode: 'contain',
+  },
   android: {
     package: 'id.jurnalrasa.mobile',
-    versionCode: 2,
+    versionCode: 3,
     permissions: [
       'android.permission.CAMERA',
       'android.permission.RECORD_AUDIO',

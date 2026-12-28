@@ -1,6 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
 import ExitDialog from './ExitDialog';
-import {AppState, BackHandler, Linking, Platform, Share, StatusBar, StyleSheet, Text, TouchableOpacity, View} from 'react-native';
+import {ActivityIndicator, Animated, AppState, BackHandler, Linking, Platform, Share, StatusBar, StyleSheet, Text, TouchableOpacity, useColorScheme, View} from 'react-native';
 import {SafeAreaProvider, SafeAreaView} from 'react-native-safe-area-context';
 import {WebView} from 'react-native-webview';
 import * as Picker from 'expo-image-picker';
@@ -25,17 +25,50 @@ const style = StyleSheet.create({
   title: {fontSize: 31, fontWeight: '700'},
   body: {fontSize: 16},
   button: {borderRadius: 24, alignSelf: 'flex-start', paddingHorizontal: 22, paddingVertical: 12, backgroundColor: '#233c30'},
+  splash: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 12,
+    zIndex: 20,
+  },
+  brandBadge: {
+    width: 58,
+    height: 58,
+    borderRadius: 18,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  brandLetter: {fontSize: 28, fontWeight: '800'},
+  splashTitle: {fontSize: 26, fontWeight: '800', letterSpacing: -0.4},
+  splashSub: {fontSize: 14, opacity: 0.8},
 });
 
 function Journal() {
+  const systemScheme = useColorScheme();
   const web = useRef(null), inCamera = useRef(false), canBack = useRef(false);
   const backPending = useRef(0), backSequence = useRef(0), exitPrompt = useRef(false), backTimer = useRef(null);
+  const lastResume = useRef(0);
+  const splashOpacity = useRef(new Animated.Value(1)).current;
   const handleVoice = useVoice(web);
   const reminderQueue = useRef(Promise.resolve());
   const [language, setLanguage] = useState('id');
-  const [theme, setTheme] = useState('light');
+  const [theme, setTheme] = useState(systemScheme === 'dark' ? 'dark' : 'light');
   const [attempt, setAttempt] = useState(0), [error, setError] = useState('');
+  const [booting, setBooting] = useState(true);
   const [exitVisible, setExitVisible] = useState(false);
+
+  function hideSplash() {
+    if (!booting) return;
+    Animated.timing(splashOpacity, {toValue: 0, duration: 180, useNativeDriver: true}).start(() => setBooting(false));
+  }
+
+  useEffect(() => {
+    if (!booting) return;
+    const guard = setTimeout(hideSplash, 6000);
+    return () => clearTimeout(guard);
+  }, [booting, attempt]);
 
   function dismissExit() { exitPrompt.current = false; setExitVisible(false); }
   function finishBack() {
@@ -67,7 +100,11 @@ function Journal() {
     let prev = AppState.currentState;
     const sub = AppState.addEventListener('change', next => {
       if (prev.match(/inactive|background/) && next === 'active') {
-        web.current?.injectJavaScript('window.dispatchEvent(new Event("macromate-resume"));true;');
+        const now = Date.now();
+        if (now - lastResume.current >= 1500) {
+          lastResume.current = now;
+          web.current?.injectJavaScript('window.dispatchEvent(new Event("macromate-resume"));true;');
+        }
       }
       prev = next;
     });
@@ -140,12 +177,12 @@ function Journal() {
         publish({error: 'Izin kamera diperlukan untuk mengambil foto.'});
         return;
       }
-      const opts = {mediaTypes: ['images'], quality: 0.85};
+      const opts = {mediaTypes: ['images'], quality: 0.8};
       const result = camera ? await Picker.launchCameraAsync(opts) : await Picker.launchImageLibraryAsync(opts);
       if (result.canceled) return;
       const img = result.assets[0];
-      const actions = Math.max(img.width, img.height) > 800 ? [{resize: img.width >= img.height ? {width: 800} : {height: 800}}] : [];
-      const small = await Manipulator.manipulateAsync(img.uri, actions, {compress: 0.8, format: Manipulator.SaveFormat.JPEG, base64: true});
+      const actions = Math.max(img.width, img.height) > 720 ? [{resize: img.width >= img.height ? {width: 720} : {height: 720}}] : [];
+      const small = await Manipulator.manipulateAsync(img.uri, actions, {compress: 0.78, format: Manipulator.SaveFormat.JPEG, base64: true});
       publish({base64: small.base64});
     } catch { publish({error: 'Foto gagal dibaca. Coba lagi atau pilih gambar lain.'}); }
     finally { inCamera.current = false; }
@@ -166,10 +203,19 @@ function Journal() {
     return false;
   }
 
+  function retryLoad() {
+    splashOpacity.setValue(1);
+    setBooting(true);
+    setError('');
+    setAttempt(n => n + 1);
+  }
+
   const dark = theme === 'dark';
   const bg = dark ? '#111815' : '#f8f8f1';
   const fg = dark ? '#f2f6f3' : '#233c30';
   const sub = dark ? '#c0d1c7' : '#425948';
+  const accent = dark ? '#9be04e' : '#233c30';
+  const accentFg = dark ? '#0d1612' : '#f8f8f1';
   const offline = !origin || error;
 
   return h(
@@ -196,33 +242,57 @@ function Journal() {
           origin
             ? h(
                 TouchableOpacity,
-                {style: style.button, onPress: () => { setError(''); setAttempt(n => n + 1); }},
+                {style: style.button, onPress: retryLoad},
                 h(Text, {style: {color: 'white'}}, language === 'en' ? 'Try again' : 'Coba lagi')
               )
             : null
         )
-      : h(WebView, {
-          key: attempt,
-          ref: web,
-          source: {uri: origin + '/'},
-          onMessage: message,
-          onNavigationStateChange: s => { canBack.current = s.canGoBack; },
-          onShouldStartLoadWithRequest: navigate,
-          originWhitelist: ['http://*', 'https://*'],
-          domStorageEnabled: true,
-          sharedCookiesEnabled: true,
-          thirdPartyCookiesEnabled: true,
-          setSupportMultipleWindows: false,
-          javaScriptCanOpenWindowsAutomatically: false,
-          allowFileAccess: false,
-          allowFileAccessFromFileURLs: false,
-          allowUniversalAccessFromFileURLs: false,
-          allowsInlineMediaPlayback: true,
-          mediaCapturePermissionGrantType: 'grantIfSameHostElsePrompt',
-          pullToRefreshEnabled: true,
-          onError: () => setError('offline'),
-          style: [style.fill, {backgroundColor: bg}],
-        })
+      : h(
+          View,
+          {style: style.fill},
+          h(WebView, {
+            key: attempt,
+            ref: web,
+            source: {uri: origin + '/'},
+            onMessage: message,
+            onNavigationStateChange: s => { canBack.current = s.canGoBack; },
+            onShouldStartLoadWithRequest: navigate,
+            onLoadEnd: hideSplash,
+            onRenderProcessGone: retryLoad,
+            onContentProcessDidTerminate: retryLoad,
+            originWhitelist: ['http://*', 'https://*'],
+            cacheEnabled: true,
+            cacheMode: 'LOAD_DEFAULT',
+            androidLayerType: 'hardware',
+            overScrollMode: 'never',
+            showsVerticalScrollIndicator: false,
+            domStorageEnabled: true,
+            sharedCookiesEnabled: true,
+            thirdPartyCookiesEnabled: true,
+            setSupportMultipleWindows: false,
+            javaScriptCanOpenWindowsAutomatically: false,
+            allowFileAccess: false,
+            allowFileAccessFromFileURLs: false,
+            allowUniversalAccessFromFileURLs: false,
+            allowsInlineMediaPlayback: true,
+            mediaCapturePermissionGrantType: 'grantIfSameHostElsePrompt',
+            pullToRefreshEnabled: true,
+            onError: () => { setBooting(false); setError('offline'); },
+            style: [style.fill, {backgroundColor: bg}],
+          }),
+          booting
+            ? h(
+                Animated.View,
+                {pointerEvents: 'none', style: [style.splash, {backgroundColor: bg, opacity: splashOpacity}]},
+                h(View, {style: [style.brandBadge, {backgroundColor: accent}]},
+                  h(Text, {style: [style.brandLetter, {color: accentFg}]}, 'V')
+                ),
+                h(Text, {style: [style.splashTitle, {color: fg}]}, 'VibeFuel'),
+                h(Text, {style: [style.splashSub, {color: sub}]}, language === 'en' ? 'Opening your nutrition journal…' : 'Membuka jurnal gizimu…'),
+                h(ActivityIndicator, {size: 'small', color: accent, style: {marginTop: 8}})
+              )
+            : null
+        )
   );
 }
 
