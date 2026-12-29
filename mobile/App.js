@@ -134,7 +134,7 @@ function Journal() {
     if (msg.action === 'share-file' && typeof msg.text === 'string') {
       try {
         await Share.share({
-          title: String(msg.title || 'MacroMate Report').slice(0, 120),
+          title: String(msg.title || 'VibeFuel Report').slice(0, 120),
           message: msg.text,
         });
       } catch {}
@@ -173,8 +173,8 @@ function Journal() {
       if (Platform.OS === 'android') {
         try {
           const res = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.CAMERA, {
-            title: 'Izin Kamera MacroMate',
-            message: 'MacroMate memerlukan izin kamera untuk memindai barcode, QR Code, dan foto makanan.',
+            title: 'Izin Kamera VibeFuel',
+            message: 'VibeFuel memerlukan izin kamera untuk memindai barcode, QR Code, dan foto makanan.',
             buttonPositive: 'Izinkan',
             buttonNegative: 'Tolak',
           });
@@ -230,11 +230,11 @@ function Journal() {
   }
 
   const dark = theme === 'dark';
-  const bg = dark ? '#0d1017' : '#f4f6f4';
-  const fg = dark ? '#f1f5f9' : '#111827';
-  const sub = dark ? '#94a3b8' : '#4b5563';
-  const accent = dark ? '#34d399' : '#059669';
-  const accentFg = dark ? '#061a14' : '#ffffff';
+  const bg = dark ? '#0b0c0e' : '#f5f5f7';
+  const fg = dark ? '#f4f5f7' : '#111318';
+  const sub = dark ? '#8e95a2' : '#6b7280';
+  const accent = dark ? '#f4f5f7' : '#111318';
+  const accentFg = dark ? '#0b0c0e' : '#ffffff';
   const offline = !origin || error;
 
   return h(

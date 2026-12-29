@@ -10,7 +10,7 @@ const el = (tag, text = '') => {
 
 const styles = el('link');
 styles.rel = 'stylesheet';
-styles.href = new URL('./nutrition-chat.css?v=v4-2', import.meta.url).href;
+styles.href = new URL('./nutrition-chat.css?v=v5-0-1', import.meta.url).href;
 document.head.append(styles);
 
 function bubble(role, author, text, sources = []) {
@@ -87,7 +87,7 @@ launch.onclick = () => {
   log.append(
     bubble(
       'from-bot',
-      'MacroMate',
+      'VibeFuel',
       words(
         'Halo! Tanyakan apa saja soal gizi, ide menu, kalori, atau olahraga. Kamu bisa chat dalam Bahasa Indonesia maupun English—aku akan otomatis mengikuti bahasamu.',
         'Hi! Ask me anything about nutrition, meal ideas, calories, or workouts. You can chat in English or Bahasa Indonesia—I’ll automatically match your language.'
@@ -155,7 +155,7 @@ launch.onclick = () => {
       if (!dialog.isConnected) return;
       log.append(
         bubble('from-user', words('Anda', 'You'), question),
-        bubble('from-bot', 'MacroMate', result.text, result.sources || [])
+        bubble('from-bot', 'VibeFuel', result.text, result.sources || [])
       );
       history.push({role:'user', content:question}, {role:'assistant', content:result.text});
       input.value = '';

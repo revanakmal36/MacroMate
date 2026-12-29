@@ -7,15 +7,15 @@ module.exports = {
   },
   name: 'VibeFuel',
   slug: 'rasa-jurnal',
-  version: '1.3.0',
+  version: '1.4.0',
   orientation: 'portrait',
   splash: {
-    backgroundColor: '#0D1017',
+    backgroundColor: '#0B0C0E',
     resizeMode: 'contain',
   },
   android: {
     package: 'id.jurnalrasa.mobile',
-    versionCode: 4,
+    versionCode: 5,
     permissions: [
       'android.permission.CAMERA',
       'android.permission.RECORD_AUDIO',
@@ -56,7 +56,7 @@ function withVibeFuelIcon(config) {
       adaptiveIcon: {
         ...android.adaptiveIcon,
         foregroundImage: './assets/vibefuel/foreground.png',
-        backgroundColor: '#0D1017',
+        backgroundColor: '#0B0C0E',
       },
     },
   };

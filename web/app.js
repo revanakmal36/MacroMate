@@ -1,5 +1,5 @@
-import './tanya-gizi.js?v=v4-3';
-import {tr,words,lang,locale,isRtl,setLanguage} from './language.js?v=v4-3';
+import './tanya-gizi.js?v=v5-0-1';
+import {tr,words,lang,locale,isRtl,setLanguage} from './language.js?v=v5-0-1';
 import {$,esc,fmt,nutrientText,today,defaultMealType,meals,sources,field,select,session,setSession,api,modal,close,notice,submit,dateText,cacheGet,cacheSet,cacheClearAll} from './core.js?v=v4-3';
 import {openLog,reviewDraft,setScanProvider,prefetchCatalog,setRecentFoods} from './log.js?v=v4-3';
 import {plannerScreen} from './planner.js?v=v4-3';
@@ -14,6 +14,29 @@ const routes={
   get sains(){return tr("Dasar ilmiah")}
 };
 const root=$('#app');
+const IC={
+ leaf:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg>',
+ moon:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>',
+ sun:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>',
+ user:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
+ flame:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>',
+ plus:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>',
+ sunrise:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M4.93 10.93l1.41 1.41M2 18h20M19.07 10.93l-1.41 1.41M16 18a4 4 0 0 0-8 0"/></svg>',
+ utensils:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>',
+ moonMeal:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>',
+ coffee:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 8h1a4 4 0 1 1 0 8h-1M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/></svg>',
+ droplet:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>',
+ home:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>',
+ book:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>',
+ dumbbell:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m6.5 6.5 11 11M21 21l-1-1M3 3l1 1M18 22l4-4M2 6l4-4M3 10l7-7M14 21l7-7"/></svg>',
+ shield:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+ eye:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>',
+ spark:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>',
+ download:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>',
+ printer:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect width="12" height="8" x="6" y="14"/></svg>'
+};
+const NAV_ICONS={hari:IC.home,menu:IC.book,olahraga:IC.dumbbell,sains:IC.shield};
+const MEAL_ICONS=[IC.sunrise,IC.utensils,IC.moonMeal,IC.coffee];
 $('#close').onclick=close;
 window.vibeFuelCloseDialog=()=>{const open=[...document.querySelectorAll('dialog[open]')];if(!open.length)return false;open[open.length-1].close();return true;};
 
@@ -59,9 +82,9 @@ function applyTheme(mode,persist=true){
  else delete document.documentElement.dataset.theme;
  if(persist)try{localStorage.setItem('macromate-theme',mode)}catch{}
  const meta=document.querySelector('meta[name=theme-color]');
- if(meta)meta.content=dark?'#0d1017':'#f4f6f4';
+ if(meta)meta.content=dark?'#0b0c0e':'#f5f5f7';
  if(themeBtn){
-  themeBtn.textContent=dark?'☀':'☾';
+  themeBtn.innerHTML=dark?IC.sun:IC.moon;
   const lbl=dark?words('Aktifkan mode terang','Switch to light mode'):words('Aktifkan mode gelap','Switch to dark mode');
   themeBtn.setAttribute('aria-label',lbl);
   themeBtn.title=lbl;
@@ -79,13 +102,13 @@ function showLanguages(open){
 function updateHeader(){
  document.documentElement.lang=lang;
  document.documentElement.dir=isRtl()?'rtl':'ltr';
- document.title=words('MacroMate — Jurnal gizi harian','MacroMate — Daily food journal');
+ document.title=words('VibeFuel — Jurnal gizi harian','VibeFuel — Daily food journal');
  const label=words('Ganti bahasa','Change language');
  languageButton.setAttribute('aria-label',label);languageButton.title=label;
  languageButton.firstElementChild.className='flag '+lang;
  languageMenu.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.lang===lang)));
  $('#close').setAttribute('aria-label',words('Tutup','Close'));
- document.querySelector('.brand').setAttribute('aria-label',words('MacroMate, beranda','MacroMate, home'));
+ document.querySelector('.brand').setAttribute('aria-label',words('VibeFuel, beranda','VibeFuel, home'));
  applyTheme(currentTheme(),false);
  window.ReactNativeWebView?.postMessage(JSON.stringify({action:'language',language:lang}));
 }
@@ -121,15 +144,23 @@ function authScreen(register=false){
  const passPlaceholder=register
   ? words('Min. 10 karakter (huruf besar, kecil, angka, simbol)','Min. 10 chars (upper, lower, number, symbol)')
   : words('Masukkan kata sandi','Enter password');
- root.innerHTML=`<section class="welcome"><div class="authbox"><p class="eyebrow">${tr("Jurnal pribadi")}</p><h1>${register?(tr("Mulai jurnal <em>gizimu.</em>")):(tr("Kembali ke <em>jurnalmu.</em>"))}</h1><p class="sub">${register?(tr("Buat akun untuk menyimpan target dan menyinkronkan catatan di perangkatmu.")):(tr("Masuk untuk melihat asupan, target harian, dan catatan makanmu."))}</p><form>${field('Email','email','email','autocomplete="email" maxlength="254" placeholder="nama@contoh.id"')}${field((tr("Kata sandi")),'password','password',`minlength="${register?10:8}" maxlength="128" autocomplete="${register?'new-password':'current-password'}" placeholder="${passPlaceholder}"`)}${register?`<p class="fine" style="margin:-8px 0 12px">${words('Gunakan minimal 10 karakter dengan kombinasi huruf besar, huruf kecil, angka, dan simbol (!@#$%).','Use at least 10 characters with uppercase, lowercase, number, and symbol (!@#$%).')}</p><div class="pair">${field((tr("Tanggal lahir")),'birth_date','date',`max="${today()}"`)}${select((tr("Jenis kelamin")),'gender',{male:(tr("Laki-laki")),female:(tr("Perempuan"))})}</div><label class="check"><input name="disclaimer" type="checkbox" required><span>${tr("Saya memahami hasil ini merupakan estimasi untuk dewasa sehat usia 18–60 tahun. Untuk kebutuhan medis, saya akan berkonsultasi dengan dokter atau ahli gizi.")}</span></label>`:''}<p class="error" role="alert"></p><button class="btn full" type="submit">${register?(tr("Buat akun")):(tr("Masuk"))} <span aria-hidden="true">→</span></button></form><p class="sub center" style="margin:16px 0">${register?(tr("Sudah punya akun?")):(tr("Baru di MacroMate?"))} <button class="link" id="switch">${register?(tr("Masuk")):(tr("Buat akun"))}</button></p></div><aside class="poster" aria-label="${tr("Ilustrasi buah untuk jurnal makan")}"><p class="eyebrow">MacroMate / ${tr("Jurnal")} gizi</p><div class="display">${tr("Isi piring,<br><em>hari demi hari.</em>")}</div><div class="poster-art" aria-hidden="true"><i class="fruit slice"></i><i class="fruit leaf"></i><i class="fruit half"></i></div><div class="poster-foot"><span>${tr("Catatan makan harian")}</span><span>${tr("Energi & makronutrien")}</span></div></aside></section>`;
+ root.innerHTML=`<section class="auth-wrap"><div class="authbox"><div class="auth-brand-row"><span class="brand-mark" aria-hidden="true">${IC.leaf}</span><span>VibeFuel</span></div><h1 class="auth-h1">${register?(tr("Mulai jurnal <em>gizimu.</em>")):(tr("Kembali ke <em>jurnalmu.</em>"))}</h1><p class="sub auth-sub">${register?(tr("Buat akun untuk menyimpan target dan menyinkronkan catatan di perangkatmu.")):(tr("Masuk untuk melihat asupan, target harian, dan catatan makanmu."))}</p><form>${field('Email','email','email','autocomplete="email" maxlength="254" placeholder="nama@contoh.id"')}<label class="field">${tr("Kata sandi")}<div class="pw-wrap"><input name="password" type="password" required minlength="${register?10:8}" maxlength="128" autocomplete="${register?'new-password':'current-password'}" placeholder="${passPlaceholder}"><button type="button" class="pw-toggle" id="pw-toggle" aria-label="${words('Tampilkan kata sandi','Show password')}">${IC.eye}</button></div></label>${register?`<p class="fine" style="margin:-8px 0 12px">${words('Gunakan minimal 10 karakter dengan kombinasi huruf besar, huruf kecil, angka, dan simbol (!@#$%).','Use at least 10 characters with uppercase, lowercase, number, and symbol (!@#$%).')}</p><div class="pair">${field((tr("Tanggal lahir")),'birth_date','date',`max="${today()}"`)}${select((tr("Jenis kelamin")),'gender',{male:(tr("Laki-laki")),female:(tr("Perempuan"))})}</div><label class="check"><input name="disclaimer" type="checkbox" required><span>${tr("Saya memahami hasil ini merupakan estimasi untuk dewasa sehat usia 18–60 tahun. Untuk kebutuhan medis, saya akan berkonsultasi dengan dokter atau ahli gizi.")}</span></label>`:''}<p class="error" role="alert"></p><button class="btn full" type="submit">${register?(tr("Buat akun")):(tr("Masuk"))}</button></form><p class="sub center auth-switch">${register?(tr("Sudah punya akun?")):(words("Baru di VibeFuel?","New to VibeFuel?"))} <button class="link" id="switch" type="button">${register?(tr("Masuk")):(tr("Buat akun"))}</button></p></div></section>`;
  $('#switch').onclick=()=>authScreen(!register);
+ const pwBtn=$('#pw-toggle'), pwInput=root.querySelector('input[name="password"]');
+ if(pwBtn&&pwInput)pwBtn.onclick=()=>{pwInput.type=pwInput.type==='password'?'text':'password'};
  if(register) attachCalendar($('[name=birth_date]'),(tr("Tanggal lahir")));
  submit(root.querySelector('form'),async data=>{if(register){if(!data.birth_date){$('[name=birth_date]')._flatpickr?.open();throw Error((tr("Pilih tanggal lahir terlebih dahulu.")))}data.disclaimer=true;}cacheClearAll();setSession(await api('/auth/'+(register?'register':'login'),'POST',data));await render()});
 }
 
 function nav(page){
- $('#nav').innerHTML=Object.entries(routes).filter(([key])=>key!=='profil').map(([k,v])=>`<a href="#${k}" ${page===k?'class="active" aria-current="page"':''}>${v}</a>`).join('');
- $('#account').innerHTML=`<a class="round profile-icon" href="#profil" aria-label="${tr("Edit profil")}" title="${tr("Edit profil")}" ${page==='profil'?'aria-current="page"':''}><i aria-hidden="true"></i></a>`;
+ const items=Object.entries(routes).filter(([key])=>key!=='profil');
+ const linkHtml=([k,v])=>`<a href="#${k}" ${page===k?'class="active" aria-current="page"':''}><span class="nav-ic" aria-hidden="true">${NAV_ICONS[k]||''}</span><span class="nav-lbl">${v}</span></a>`;
+ const centerFab=`<button type="button" class="nav-fab-center" id="mob-log-fab" aria-label="${tr("Catat makan")}" title="${tr("Catat makan")}">${IC.plus}</button>`;
+ $('#nav').innerHTML=items.slice(0,2).map(linkHtml).join('')+centerFab+items.slice(2).map(linkHtml).join('');
+ const mobFab=$('#mob-log-fab');
+ if(mobFab)mobFab.onclick=()=>openLog(day,defaultMealType(),onMealMutated);
+ const initial=(profile?.user?.display_name||profile?.user?.email||'').trim().charAt(0).toUpperCase();
+ $('#account').innerHTML=`<a class="round profile-icon" href="#profil" aria-label="${tr("Edit profil")}" title="${tr("Edit profil")}" ${page==='profil'?'aria-current="page"':''}>${initial?`<span class="avatar-init" aria-hidden="true">${esc(initial)}</span>`:`<span class="avatar-svg" aria-hidden="true">${IC.user}</span>`}</a>`;
 }
 
 function profileScreen(){
@@ -248,7 +279,7 @@ async function openDayDetail(targetDay){
     <div><small>${tr("Karbohidrat")}</small><strong>${fmt(c.carbs_g,1)} g</strong></div>
     <div><small>${tr("Lemak")}</small><strong>${fmt(c.fat_g,1)} g</strong></div>
     <div><small>${tr("Serat")}</small><strong>${fmt(fiberTotal,1)} g</strong></div>
-    ${w?`<div><small>💧 ${words('Air minum','Water')}</small><strong>${fmt(w.consumed_ml)} ml</strong></div>`:''}
+    ${w?`<div><small>${words('Air minum','Water')}</small><strong>${fmt(w.consumed_ml)} ml</strong></div>`:''}
    </div>
    ${grouped||`<p class="sub">${words('Belum ada catatan makanan pada tanggal ini.','No meals logged on this date.')}</p>`}
    <div class="actions" style="margin-top:14px"><button class="btn" type="button" id="jump-day">${words('Buka tanggal ini di jurnal','Open this date in journal')}</button></div>
@@ -260,7 +291,10 @@ async function openDayDetail(targetDay){
 }
 
 function macroBars(t,used){
- return Object.entries({carbs_g:[(tr("Karbohidrat")),'#a8e063'],protein_g:['Protein','#ffb067'],fat_g:[(tr("Lemak")),'#f0a3c4']}).map(([k,[label,color]])=>`<div><p><strong>${label}</strong><span>${fmt(used[k],1)} / ${t?fmt(t[k],1):'—'} g</span></p><div class="track"><i style="width:${t?Math.min(100,100*used[k]/t[k]):0}%;background:${color}"></i></div></div>`).join('');
+ return Object.entries({carbs_g:[(tr("Karbohidrat")),'var(--carbs)'],protein_g:['Protein','var(--protein)'],fat_g:[(tr("Lemak")),'var(--fat)']}).map(([k,[label,color]])=>{
+  const pct=t&&t[k]?Math.min(100,Math.round(100*used[k]/t[k])):0;
+  return `<div class="macro-item"><div class="macro-top"><span>${label}</span><span class="num">${pct}%</span></div><div class="macro-val num">${fmt(used[k],1)} <small>/ ${t?fmt(t[k],1):'—'} g</small></div><div class="track"><i style="width:${pct}%;background:${color}"></i></div></div>`;
+ }).join('');
 }
 
 function attachCalendar(input,label,defaultDate){
@@ -333,26 +367,25 @@ function shiftIsoDay(iso,delta){
 function streakBarHtml(g){
  if(!g)return '';
  const s=g.streak_days||0;
- const badge=s>=30?'👑':s>=14?'🏆':s>=7?'🔥':s>=3?'⭐':'🌱';
  const strip=(g.days_strip||[]).map(d=>{
   const dt=new Date(d.date+'T12:00:00Z');
   const wd=dt.toLocaleDateString(locale,{weekday:'short',timeZone:'UTC'}).replace(/\.$/,'');
   const num=dt.getUTCDate();
   const sel=d.date===day;
-  return `<button type="button" class="cal-day-pill ${d.logged?'done':''} ${d.is_today?'today':''} ${sel?'selected':''}" data-jump-day="${esc(d.date)}" aria-pressed="${sel}" title="${esc(dateText(d.date))}"><span class="cal-wd">${esc(wd)}</span><strong class="cal-num">${num}</strong><i class="cal-ind" aria-hidden="true"></i></button>`;
+  return `<button type="button" class="cal-day-pill ${d.logged?'done':''} ${d.is_today?'today':''} ${sel?'selected':''}" data-jump-day="${esc(d.date)}" aria-pressed="${sel}" title="${esc(dateText(d.date))}"><span class="cal-wd">${esc(wd)}</span><strong class="cal-num num">${num}</strong><i class="cal-ind" aria-hidden="true"></i></button>`;
  }).join('');
  const goals=(g.micro_goals||[]).map(m=>`<span class="goal-pill ${m.done?'done':''}">${m.done?'✓':'○'} ${esc(lang==='id'?m.label_id:m.label_en)}</span>`).join('');
  const isToday=day>=today();
  return `<section class="card cal-strip-card">
   <div class="cal-strip-head">
-   <div class="streak-head"><span class="streak-badge">${badge} <strong>${s} ${words('hari berturut-turut','day streak')}</strong></span><small class="fine">${words('Lencana berikut:','Next badge:')} ${g.next_milestone} ${words('hari','days')}</small></div>
+   <div class="streak-head"><span class="streak-pill">${IC.flame} <strong class="num">${s} ${words('hari','days')}</strong></span><small class="fine">${words('Target berikut:','Next milestone:')} ${g.next_milestone} ${words('hari','days')}</small></div>
    <div class="cal-strip-nav" role="group" aria-label="${words('Kalender 7 hari interaktif','Interactive 7-day calendar')}">
     <button type="button" class="cal-nav-btn" id="day-prev" aria-label="${words('Hari sebelumnya','Previous day')}">‹</button>
     <div class="cal-days-row">${strip}</div>
     <button type="button" class="cal-nav-btn" id="day-next" aria-label="${words('Hari berikutnya','Next day')}" ${isToday?'disabled':''}>›</button>
    </div>
   </div>
-  <div class="goals-row"><small class="fine">${words('Misi harian','Daily goals')} (${g.completed_goals||0}/3):</small><div class="goal-pills">${goals}</div></div>
+  <div class="goals-row"><small class="fine">${words('Misi harian','Daily goals')} (${g.completed_goals||0}/3)</small><div class="goal-pills">${goals}</div></div>
  </section>`;
 }
 function insightsCardHtml(ins){
@@ -362,10 +395,10 @@ function insightsCardHtml(ins){
  const deltaText=delta==null?'—':`${delta>0?'+':''}${fmt(delta)} ${tr("kkal")}/${words('hari','day')}`;
  return `<section class="card insights-card">
   <div class="rowline">
-   <div><p class="eyebrow">✦ ${words('Skor Gizi & Insight Mingguan','Weekly Nutrition Score')}</p><h2 style="margin:2px 0 0">${sc}<small>/100</small></h2></div>
-   <span class="badge">${deltaText}</span>
+   <div><p class="card-kicker">${IC.spark} ${words('Skor Gizi Mingguan','Weekly Nutrition Score')}</p><h2 class="num" style="margin:4px 0 0">${sc}<small class="quiet" style="font-size:.95rem;font-weight:600">/100</small></h2></div>
+   <span class="badge num">${deltaText}</span>
   </div>
-  <p class="fine" style="margin:8px 0 0;line-height:1.45">${esc(ins.coach_tip||'')}</p>
+  <p class="fine" style="margin:8px 0 0;line-height:1.5">${esc(ins.coach_tip||'')}</p>
  </section>`;
 }
 
@@ -379,44 +412,41 @@ function dash(data, water, weekly, weight, extra={}){
  const curW=weight?.current_weight_kg, tgtW=weight?.target_weight_kg, diffW=weight?.delta_to_target_kg;
  const rem=goal!=null?Math.abs(goal-cal):0;
  const over=goal!=null&&cal>goal;
- root.innerHTML=`<div class="top"><div><p class="eyebrow">${esc(dateText(day))}</p><h1>${displayName?`${tr("Halo")}, <em>${esc(displayName)}</em>`:tr("Jurnal <em>harian.</em>")}</h1></div><div class="actions"><input class="date-control" id="pickday" aria-label="${tr("Tanggal jurnal")}" type="date" value="${day}" max="${today()}"><button class="btn" id="add">＋ ${tr("Catat makan")}</button></div></div>
+ const ringR=38, ringC=2*Math.PI*ringR, ringOff=ringC-(Math.min(pc,100)/100)*ringC;
+ root.innerHTML=`<div class="top"><div><h1 class="date-heading">${esc(dateText(day))}</h1><p class="sub date-sub">${displayName?`${words('Target harian aktif','Daily goal active')} · ${esc(displayName)}`:words('Ringkasan gizi harian','Daily nutrition overview')}</p></div><div class="actions"><input class="date-control" id="pickday" aria-label="${tr("Tanggal jurnal")}" type="date" value="${day}" max="${today()}"><button class="btn desk-log-btn" id="add">${IC.plus} ${tr("Catat makan")}</button></div></div>
  ${streakBarHtml(extra.gamification||curBundle?.gamification)}
  <section class="card yazio-hero">
-  <div class="yazio-ring-row">
-   <div class="yazio-side-stat">
-    <span class="eyebrow">${words('Dikonsumsi','Eaten')}</span>
-    <strong>${fmt(cal)}</strong>
-    <small>${tr("kkal")}</small>
-   </div>
-   <div class="yazio-ring-wrap">
-    <div class="yazio-ring ${over?'is-over':''}" style="--pct:${Math.min(pc,100)}%">
-     <div class="yazio-ring-core">
-      <strong>${goal!=null?fmt(rem):fmt(cal)}</strong>
-      <span>${goal!=null?(over?tr("di atas target"):tr("kkal tersisa")):tr("kkal")}</span>
-      <em class="yazio-pct">${pc}%</em>
-     </div>
+  <div class="hero-top">
+   <div class="hero-main-stat">
+    <div class="hero-big num ${over?'is-over':''}">${goal!=null?fmt(rem):fmt(cal)}</div>
+    <div class="hero-label">${goal!=null?(over?tr("di atas target"):tr("kkal tersisa")):tr("kkal")}</div>
+    <div class="hero-sub-row">
+     <div class="mini-stat"><span>${words('Dikonsumsi','Eaten')}</span><strong class="num">${fmt(cal)} ${tr("kkal")}</strong></div>
+     <div class="mini-stat"><span>${words('Target harian','Daily goal')}</span><strong class="num">${goal!=null?fmt(goal)+' '+tr("kkal"):'—'}</strong></div>
     </div>
    </div>
-   <div class="yazio-side-stat">
-    <span class="eyebrow">${words('Target harian','Daily goal')}</span>
-    <strong>${goal!=null?fmt(goal):'—'}</strong>
-    <small>${tr("kkal")}</small>
+   <div class="ring-wrap" aria-label="${pc}%">
+    <svg viewBox="0 0 92 92">
+     <circle cx="46" cy="46" r="${ringR}" fill="none" stroke="var(--ring-track)" stroke-width="8"/>
+     <circle cx="46" cy="46" r="${ringR}" fill="none" stroke="${over?'var(--fat)':'var(--ring-fill)'}" stroke-width="8" stroke-linecap="round" stroke-dasharray="${ringC.toFixed(1)}" stroke-dashoffset="${ringOff.toFixed(1)}"/>
+    </svg>
+    <span class="ring-pct num">${pc}%</span>
    </div>
   </div>
   <div class="yazio-macro-strip">${macroBars(t?.macronutrients,data.consumed)}</div>
  </section>
  <div class="journal-grid">
   <div class="stack col-main">
-   <section class="card"><div class="section-head"><h2>${tr("Catatan makan")}</h2><span class="badge">${data.meals.length} ${tr("catatan")}</span></div>
+   <section class="card"><div class="section-head"><h2>${tr("Catatan makan")}</h2><span class="badge num">${data.meals.length} ${tr("catatan")}</span></div>
    ${data.drafts.map((m,i)=>`<div class="draft rowline"><span>${tr("Draf foto")} · ${meals[m.meal_type]}</span><button class="link" data-draft="${i}">${tr("Periksa")}</button></div>`).join('')}
    ${Object.entries(meals).map(([k,label],i)=>{
     const list=entries(k);
     const slotKcal=list.reduce((s,m)=>s+Number(m.total_calories||0),0);
     const yest=(extra.yesterday_meals||curBundle?.yesterday_meals)?.[k];
-    return `<div class="meal"><span class="tile tile-${i}"><i>${['☼','◒','☾','✧'][i]}</i></span><div class="meal-info" data-meal-open="${k}" role="button" tabindex="0"><strong>${label}${list.length?` <span class="meal-kcal">${fmt(slotKcal)} ${tr("kkal")}</span>`:''}</strong><small>${list.length?esc(list.map(m=>m.items.map(x=>x.item_name).join(', ')).join(' · ')):(tr("Belum ada makanan"))}</small></div><div class="meal-slot-actions">${!list.length&&yest?`<button class="ghost copy-yest-btn" type="button" data-copy-yest="${k}" title="${esc((yest.preview||[]).join(', '))}">↺ ${words('Kemarin','Yesterday')}</button>`:''}${list.length?`<button class="ghost" type="button" data-meal="${k}">${tr("Lihat")}</button>`:''}<button class="icon meal-plus" type="button" data-meal-add="${k}" aria-label="${tr("Tambah")} ${esc(label)}" title="${tr("Tambah")} ${esc(label)}">＋</button></div></div>`;
+    return `<div class="meal"><span class="tile tile-${i}" aria-hidden="true">${MEAL_ICONS[i]}</span><div class="meal-info" data-meal-open="${k}" role="button" tabindex="0"><strong>${label}${list.length?` <span class="meal-kcal num">${fmt(slotKcal)} ${tr("kkal")}</span>`:''}</strong><small>${list.length?esc(list.map(m=>m.items.map(x=>x.item_name).join(', ')).join(' · ')):(tr("Belum ada makanan"))}</small></div><div class="meal-slot-actions">${!list.length&&yest?`<button class="ghost copy-yest-btn" type="button" data-copy-yest="${k}" title="${esc((yest.preview||[]).join(', '))}">↺ ${words('Kemarin','Yesterday')}</button>`:''}${list.length?`<button class="ghost" type="button" data-meal="${k}">${tr("Lihat")}</button>`:''}<button class="icon meal-plus" type="button" data-meal-add="${k}" aria-label="${tr("Tambah")} ${esc(label)}" title="${tr("Tambah")} ${esc(label)}">${IC.plus}</button></div></div>`;
    }).join('')}</section>
-   ${water?`<section class="card water-panel"><div class="rowline"><div><p class="eyebrow">💧 ${words('Hidrasi harian','Daily hydration')}</p><h3 style="margin:2px 0 0">${fmt(water.consumed_ml)} <small class="quiet">/ ${fmt(water.target_ml)} ml (${water.percent}%)</small></h3></div><div class="water-actions" style="margin:0"><button class="ghost" type="button" data-water="250">+250 ml</button><button class="ghost" type="button" data-water="500">+500 ml</button>${lastWaterId?`<button class="link" type="button" id="water-undo">${words('Batal','Undo')}</button>`:''}</div></div><div class="water-bar" style="margin-top:12px"><i style="width:${water.percent}%"></i></div></section>`:''}
-   <section class="card"><div class="rowline" style="margin-bottom:6px"><div><p class="eyebrow">${tr("Energi")} · ${tr("kkal")}</p><h2 style="margin:2px 0 0">${tr("Tujuh hari")}</h2></div><div class="export-row" style="margin:0"><button class="ghost" type="button" id="export-csv">⬇ CSV</button><button class="ghost" type="button" id="print-pdf">🖨 PDF</button></div></div><div class="week">${weekChart(data.week)}</div><p class="fine" style="margin:6px 0 10px">${words("Ketuk salah satu batang hari untuk melihat rincian asupan.","Tap any day bar to view detailed intake.")}</p>
+   ${water?`<section class="card water-panel"><div class="rowline"><div><p class="card-kicker">${IC.droplet} ${words('Hidrasi harian','Daily hydration')}</p><h3 class="num" style="margin:4px 0 0">${fmt(water.consumed_ml)} <small class="quiet">/ ${fmt(water.target_ml)} ml (${water.percent}%)</small></h3></div><div class="water-actions" style="margin:0"><button class="ghost" type="button" data-water="250">+250 ml</button><button class="ghost" type="button" data-water="500">+500 ml</button>${lastWaterId?`<button class="link" type="button" id="water-undo">${words('Batal','Undo')}</button>`:''}</div></div><div class="water-bar" style="margin-top:12px"><i style="width:${water.percent}%"></i></div></section>`:''}
+   <section class="card"><div class="rowline" style="margin-bottom:8px"><div><p class="eyebrow">${tr("Energi")} · ${tr("kkal")}</p><h2 style="margin:2px 0 0">${tr("Tujuh hari")}</h2></div><div class="export-row" style="margin:0"><button class="ghost" type="button" id="export-csv">${IC.download} CSV</button><button class="ghost" type="button" id="print-pdf">${IC.printer} PDF</button></div></div><div class="week">${weekChart(data.week)}</div><p class="fine" style="margin:6px 0 10px">${words("Ketuk salah satu batang hari untuk melihat rincian asupan.","Tap any day bar to view detailed intake.")}</p>
    ${weekly?`<div class="weekly-stats"><div><small>${words('Rata-rata kalori','Avg calories')}</small><strong>${fmt(weekly.averages.calories)} ${tr("kkal")}</strong></div><div><small>${words('Rata-rata protein','Avg protein')}</small><strong>${fmt(weekly.averages.protein_g,1)} g</strong></div><div><small>${words('Rata-rata serat','Avg fiber')}</small><strong>${fmt(weekly.averages.fiber_g,1)} g</strong></div><div><small>${words('Konsistensi','Streak')}</small><strong>${weekly.streak_days} ${words('hari','days')}</strong></div></div>`:''}</section>
   </div>
   <aside class="stack col-side">
@@ -487,21 +517,21 @@ function dash(data, water, weekly, weight, extra={}){
    const blob=await api('/reports/export?days=7','GET',undefined,false,true);
    if(window.ReactNativeWebView){
     const text=await blob.text();
-    window.ReactNativeWebView.postMessage(JSON.stringify({action:'share-file',filename:'macromate-laporan-7hari.csv',title:words('Laporan Gizi 7 Hari (CSV)','7-Day Nutrition Report (CSV)'),text}));
+    window.ReactNativeWebView.postMessage(JSON.stringify({action:'share-file',filename:'vibefuel-laporan-7hari.csv',title:words('Laporan Gizi 7 Hari (CSV)','7-Day Nutrition Report (CSV)'),text}));
     notice(words('Membuka menu simpan/bagikan CSV…','Opening CSV share/save sheet…'));
     return;
    }
-   const u=URL.createObjectURL(blob);const a=document.createElement('a');a.href=u;a.download='macromate-laporan-7hari.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1500);
+   const u=URL.createObjectURL(blob);const a=document.createElement('a');a.href=u;a.download='vibefuel-laporan-7hari.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1500);
    notice(words('File CSV berhasil diunduh.','CSV report downloaded.'));
   }catch(e){notice(e.message)}
  };
  if($('#print-pdf'))$('#print-pdf').onclick=()=>{
-  const name=profile?.user?.display_name||profile?.user?.email||'MacroMate';
+  const name=profile?.user?.display_name||profile?.user?.email||'VibeFuel';
   const avg=weekly?.averages||{calories:0,protein_g:0,carbs_g:0,fat_g:0,fiber_g:0};
   const rows=(weekly?.days||[]).map(r=>`${r.logged_date}: ${Math.round(r.calories)} kkal | P ${Number(r.protein_g).toFixed(1)}g | C ${Number(r.carbs_g).toFixed(1)}g | F ${Number(r.fat_g).toFixed(1)}g | Serat ${Number(r.fiber_g).toFixed(1)}g`);
   if(window.ReactNativeWebView){
    const reportText=[
-    `MacroMate — ${words('Laporan Gizi 7 Hari','7-Day Nutrition Report')}`,
+    `VibeFuel — ${words('Laporan Gizi 7 Hari','7-Day Nutrition Report')}`,
     `${words('Pengguna','User')}: ${name}`,
     `${words('Periode','Period')}: ${weekly?.start_date||day} s.d. ${weekly?.end_date||day}`,
     `${words('Rata-rata Kalori','Avg Calories')}: ${fmt(avg.calories)} kkal`,
@@ -510,13 +540,13 @@ function dash(data, water, weekly, weight, extra={}){
     '',
     ...(rows.length?rows:[words('Belum ada catatan dalam 7 hari terakhir.','No confirmed meals in the last 7 days.')]),
    ].join('\n');
-   window.ReactNativeWebView.postMessage(JSON.stringify({action:'share-file',title:words('Laporan Gizi 7 Hari MacroMate','MacroMate 7-Day Nutrition Report'),text:reportText}));
+   window.ReactNativeWebView.postMessage(JSON.stringify({action:'share-file',title:words('Laporan Gizi 7 Hari MacroMate','VibeFuel 7-Day Nutrition Report'),text:reportText}));
    notice(words('Membuka menu simpan/bagikan laporan…','Opening report share/save sheet…'));
    return;
   }
   const win=window.open('','_blank','width=820,height=900');
   if(!win){window.print();return}
-  win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>MacroMate — ${words('Laporan Gizi 7 Hari','7-Day Nutrition Report')}</title><style>body{font:14px/1.5 Arial,sans-serif;color:#1a2e23;padding:28px}h1{font-family:Georgia,serif;margin:0 0 6px}table{width:100%;border-collapse:collapse;margin-top:16px}th,td{border:1px solid #cdd6cc;padding:8px;text-align:left}th{background:#edf3e8}</style></head><body><h1>MacroMate — ${words('Laporan Gizi 7 Hari','7-Day Nutrition Report')}</h1><p><strong>${esc(name)}</strong> · ${esc(weekly?.start_date||day)} – ${esc(weekly?.end_date||day)} · ${words('Konsistensi','Streak')}: ${weekly?.streak_days||0} ${words('hari','days')}</p><p>${words('Rata-rata','Averages')}: <strong>${fmt(avg.calories)} kkal</strong> · Protein ${fmt(avg.protein_g,1)} g · ${words('Karbo','Carbs')}: ${fmt(avg.carbs_g,1)} g · ${words('Lemak','Fat')}: ${fmt(avg.fat_g,1)} g · ${words('Serat','Fiber')}: ${fmt(avg.fiber_g,1)} g</p><table><thead><tr><th>${words('Tanggal','Date')}</th><th>${words('Kalori','Calories')}</th><th>Protein</th><th>${words('Karbo','Carbs')}</th><th>${words('Lemak','Fat')}</th><th>${words('Serat','Fiber')}</th></tr></thead><tbody>${(weekly?.days||[]).map(r=>`<tr><td>${esc(r.logged_date)}</td><td>${fmt(r.calories)}</td><td>${fmt(r.protein_g,1)} g</td><td>${fmt(r.carbs_g,1)} g</td><td>${fmt(r.fat_g,1)} g</td><td>${fmt(r.fiber_g,1)} g</td></tr>`).join('')||`<tr><td colspan="6">${words('Belum ada data 7 hari terakhir.','No data in last 7 days.')}</td></tr>`}</tbody></table></body></html>`);
+  win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>VibeFuel — ${words('Laporan Gizi 7 Hari','7-Day Nutrition Report')}</title><style>body{font:14px/1.5 Arial,sans-serif;color:#1a2e23;padding:28px}h1{font-family:Georgia,serif;margin:0 0 6px}table{width:100%;border-collapse:collapse;margin-top:16px}th,td{border:1px solid #cdd6cc;padding:8px;text-align:left}th{background:#edf3e8}</style></head><body><h1>VibeFuel — ${words('Laporan Gizi 7 Hari','7-Day Nutrition Report')}</h1><p><strong>${esc(name)}</strong> · ${esc(weekly?.start_date||day)} – ${esc(weekly?.end_date||day)} · ${words('Konsistensi','Streak')}: ${weekly?.streak_days||0} ${words('hari','days')}</p><p>${words('Rata-rata','Averages')}: <strong>${fmt(avg.calories)} kkal</strong> · Protein ${fmt(avg.protein_g,1)} g · ${words('Karbo','Carbs')}: ${fmt(avg.carbs_g,1)} g · ${words('Lemak','Fat')}: ${fmt(avg.fat_g,1)} g · ${words('Serat','Fiber')}: ${fmt(avg.fiber_g,1)} g</p><table><thead><tr><th>${words('Tanggal','Date')}</th><th>${words('Kalori','Calories')}</th><th>Protein</th><th>${words('Karbo','Carbs')}</th><th>${words('Lemak','Fat')}</th><th>${words('Serat','Fiber')}</th></tr></thead><tbody>${(weekly?.days||[]).map(r=>`<tr><td>${esc(r.logged_date)}</td><td>${fmt(r.calories)}</td><td>${fmt(r.protein_g,1)} g</td><td>${fmt(r.carbs_g,1)} g</td><td>${fmt(r.fat_g,1)} g</td><td>${fmt(r.fiber_g,1)} g</td></tr>`).join('')||`<tr><td colspan="6">${words('Belum ada data 7 hari terakhir.','No data in last 7 days.')}</td></tr>`}</tbody></table></body></html>`);
   win.document.close();win.focus();setTimeout(()=>win.print(),250);
  };
  root.querySelectorAll('[data-draft]').forEach(b=>b.onclick=()=>reviewDraft(data.drafts[+b.dataset.draft],onMealMutated));
@@ -588,7 +618,7 @@ function dash(data, water, weekly, weight, extra={}){
 
 function science(refs,target){
  const meta=target?.scientific_metadata;
- root.innerHTML=`<article class="box"><p class="eyebrow">${tr("Transparansi")}</p><h1>${tr("Dasar <em>ilmiah.</em>")}</h1><section class="card"><span class="badge">${tr("Berbasis Jurnal Ilmiah")}</span><h2 style="margin-top:14px">${tr("Bagaimana target dihitung?")}</h2><p>${tr("Energi istirahat memakai Mifflin–St Jeor. Estimasi kebutuhan harian memakai pengali aktivitas sesuai profil. Target kemudian menyesuaikan tujuanmu.")}</p>${meta?`<div class="pair"><div><small>BMR</small><p class="metric">${fmt(target.energy.bmr_kcal)}</p></div><div><small>TDEE (${tr("kkal")}/hari)</small><p class="metric">${fmt(target.energy.tdee_kcal)}</p></div></div><p>${esc(tr(meta.macro_standard))}</p>`:''}<p class="fine">${tr("Pengali aktivitas dan penyesuaian tujuan mengikuti aturan produk. Perhitungan ini berupa estimasi untuk dewasa sehat. Gram dari foto perlu diperiksa sebelum disimpan.")}</p></section><h2 style="margin-top:24px">${tr("Kandungan gizi makanan")}</h2><section class="card"><p>${tr("Katalog memakai nilai per 100 g bagian yang dapat dimakan. Nilai tiap porsi dihitung dari beratnya. Cocokkan cara pengolahan dan timbang bagian yang dimakan.")}</p><p><a href="https://repository.kemkes.go.id/book/777" target="_blank" rel="noopener">Tabel Komposisi Pangan Indonesia (2017)</a> ${tr("dan")} <a href="https://fdc.nal.usda.gov/download-datasets/" target="_blank" rel="noopener">USDA FoodData Central, SR Legacy</a> ${tr("menjadi sumber katalog. Jika sumber tidak mencantumkan serat, aplikasi menampilkan “Serat belum tersedia”.")}</p><p>${tr("Analisis 95 kultivar oat menunjukkan perbedaan komposisi antarvarietas. Untuk oat kemasan, kamu juga bisa mencatat nilai pada label melalui Makanan pribadi.")} <a href="https://doi.org/10.1038/s41538-026-00800-z" target="_blank" rel="noopener">${tr("Baca penelitian oat di npj Science of Food")} ↗</a></p></section><p class="fine">${tr("Foto membantu mengenali bahan dan memperkirakan porsi. Timbangan dan label produk dapat membantu mengoreksi hasil, terutama untuk bahan tersembunyi seperti minyak.")} <a href="https://doi.org/10.1017/S0029665116002913" target="_blank" rel="noopener noreferrer">Boushey et al. (2017) ↗</a></p><h2 style="margin-top:24px">${tr("Rekomendasi menu")}</h2><section class="card"><p>${tr("Menu menggunakan target energi profil dan kandungan tiap bahan dari katalog. Pembagian energi per waktu makan adalah asumsi perencanaan MacroMate. Hall dkk. menjelaskan bagaimana keseimbangan energi berkaitan dengan perubahan berat badan seiring waktu.")}</p><a href="https://doi.org/10.1016/S0140-6736(11)60812-X" target="_blank" rel="noopener noreferrer">Hall et al. (2011) · The Lancet ↗</a></section><h2 style="margin-top:24px">${tr("Referensi")}</h2><section class="card dois">${refs.map(r=>`<div class="refrow"><strong>${esc(r.author)}</strong><p class="sub">${esc(tr(r.topic))} · <a href="${esc(r.url)}" target="_blank" rel="noopener">${tr("Buka DOI")} ↗</a></p></div>`).join('')}</section></article>`;
+ root.innerHTML=`<article class="box"><p class="eyebrow">${tr("Transparansi")}</p><h1>${tr("Dasar <em>ilmiah.</em>")}</h1><section class="card"><span class="badge">${tr("Berbasis Jurnal Ilmiah")}</span><h2 style="margin-top:14px">${tr("Bagaimana target dihitung?")}</h2><p>${tr("Energi istirahat memakai Mifflin–St Jeor. Estimasi kebutuhan harian memakai pengali aktivitas sesuai profil. Target kemudian menyesuaikan tujuanmu.")}</p>${meta?`<div class="pair"><div><small>BMR</small><p class="metric">${fmt(target.energy.bmr_kcal)}</p></div><div><small>TDEE (${tr("kkal")}/hari)</small><p class="metric">${fmt(target.energy.tdee_kcal)}</p></div></div><p>${esc(tr(meta.macro_standard))}</p>`:''}<p class="fine">${tr("Pengali aktivitas dan penyesuaian tujuan mengikuti aturan produk. Perhitungan ini berupa estimasi untuk dewasa sehat. Gram dari foto perlu diperiksa sebelum disimpan.")}</p></section><h2 style="margin-top:24px">${tr("Kandungan gizi makanan")}</h2><section class="card"><p>${tr("Katalog memakai nilai per 100 g bagian yang dapat dimakan. Nilai tiap porsi dihitung dari beratnya. Cocokkan cara pengolahan dan timbang bagian yang dimakan.")}</p><p><a href="https://repository.kemkes.go.id/book/777" target="_blank" rel="noopener">Tabel Komposisi Pangan Indonesia (2017)</a> ${tr("dan")} <a href="https://fdc.nal.usda.gov/download-datasets/" target="_blank" rel="noopener">USDA FoodData Central, SR Legacy</a> ${tr("menjadi sumber katalog. Jika sumber tidak mencantumkan serat, aplikasi menampilkan “Serat belum tersedia”.")}</p><p>${tr("Analisis 95 kultivar oat menunjukkan perbedaan komposisi antarvarietas. Untuk oat kemasan, kamu juga bisa mencatat nilai pada label melalui Makanan pribadi.")} <a href="https://doi.org/10.1038/s41538-026-00800-z" target="_blank" rel="noopener">${tr("Baca penelitian oat di npj Science of Food")} ↗</a></p></section><p class="fine">${tr("Foto membantu mengenali bahan dan memperkirakan porsi. Timbangan dan label produk dapat membantu mengoreksi hasil, terutama untuk bahan tersembunyi seperti minyak.")} <a href="https://doi.org/10.1017/S0029665116002913" target="_blank" rel="noopener noreferrer">Boushey et al. (2017) ↗</a></p><h2 style="margin-top:24px">${tr("Rekomendasi menu")}</h2><section class="card"><p>${tr("Menu menggunakan target energi profil dan kandungan tiap bahan dari katalog. Pembagian energi per waktu makan adalah asumsi perencanaan VibeFuel. Hall dkk. menjelaskan bagaimana keseimbangan energi berkaitan dengan perubahan berat badan seiring waktu.")}</p><a href="https://doi.org/10.1016/S0140-6736(11)60812-X" target="_blank" rel="noopener noreferrer">Hall et al. (2011) · The Lancet ↗</a></section><h2 style="margin-top:24px">${tr("Referensi")}</h2><section class="card dois">${refs.map(r=>`<div class="refrow"><strong>${esc(r.author)}</strong><p class="sub">${esc(tr(r.topic))} · <a href="${esc(r.url)}" target="_blank" rel="noopener">${tr("Buka DOI")} ↗</a></p></div>`).join('')}</section></article>`;
 }
 
 async function render(){
