@@ -7,7 +7,7 @@ module.exports = {
   },
   name: 'VibeFuel',
   slug: 'rasa-jurnal',
-  version: '1.4.0',
+  version: '1.5.0',
   orientation: 'portrait',
   splash: {
     backgroundColor: '#0B0C0E',
@@ -15,7 +15,7 @@ module.exports = {
   },
   android: {
     package: 'id.jurnalrasa.mobile',
-    versionCode: 5,
+    versionCode: 6,
     permissions: [
       'android.permission.CAMERA',
       'android.permission.RECORD_AUDIO',
@@ -24,11 +24,14 @@ module.exports = {
   },
   ios: {
     bundleIdentifier: 'id.jurnalrasa.mobile',
+    buildNumber: '6',
     supportsTablet: true,
     infoPlist: {
       NSLocalNetworkUsageDescription: 'Mengakses server jurnal di jaringan lokal Anda.',
       NSMicrophoneUsageDescription: 'Gunakan mikrofon untuk mencari bahan atau menu dengan suara.',
       NSSpeechRecognitionUsageDescription: 'Ubah ucapan Anda menjadi pencarian makanan dan menu.',
+      NSCameraUsageDescription: 'Ambil foto makanan dan pindai barcode atau QR Code untuk jurnal gizi Anda.',
+      NSPhotoLibraryUsageDescription: 'Pilih foto makanan dari galeri untuk dicatat di VibeFuel.',
       ...(local ? {NSAppTransportSecurity: {NSAllowsLocalNetworking: true, NSAllowsArbitraryLoadsInWebContent: true}} : {}),
     },
   },
@@ -47,9 +50,14 @@ function withVibeFuelIcon(config) {
   if (config.expo) return {...config, expo: withVibeFuelIcon(config.expo)};
   const icon = './assets/vibefuel/icon.png';
   const android = config.android || {};
+  const ios = config.ios || {};
   return {
     ...config,
     icon,
+    ios: {
+      ...ios,
+      icon,
+    },
     android: {
       ...android,
       icon,

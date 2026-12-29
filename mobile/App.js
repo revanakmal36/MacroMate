@@ -234,7 +234,7 @@ function Journal() {
   const fg = dark ? '#f4f5f7' : '#111318';
   const sub = dark ? '#8e95a2' : '#6b7280';
   const accent = dark ? '#16a34a' : '#15803d';
-  const accentFg = dark ? '#052010' : '#ffffff';
+  const accentFg = '#ffffff';
   const offline = !origin || error;
 
   return h(
@@ -294,6 +294,8 @@ function Journal() {
             allowFileAccessFromFileURLs: false,
             allowUniversalAccessFromFileURLs: false,
             allowsInlineMediaPlayback: true,
+            allowsAirPlayForMediaPlayback: false,
+            automaticallyAdjustContentInsets: false,
             mediaCapturePermissionGrantType: 'grantIfSameHostElsePrompt',
             pullToRefreshEnabled: false,
             textZoom: 100,
@@ -306,9 +308,9 @@ function Journal() {
                 Animated.View,
                 {pointerEvents: 'none', style: [style.splash, {backgroundColor: bg, opacity: splashOpacity}]},
                 h(View, {style: [style.brandBadge, {backgroundColor: accent}]},
-                  h(Text, {style: [style.brandLetter, {color: accentFg}]}, 'M')
+                  h(Text, {style: [style.brandLetter, {color: accentFg}]}, 'V')
                 ),
-                h(Text, {style: [style.splashTitle, {color: fg}]}, 'MacroMate'),
+                h(Text, {style: [style.splashTitle, {color: fg}]}, 'VibeFuel'),
                 h(Text, {style: [style.splashSub, {color: sub}]}, language !== 'id' ? 'Opening your nutrition journal…' : 'Membuka jurnal gizimu…'),
                 h(ActivityIndicator, {size: 'small', color: accent, style: {marginTop: 8}})
               )

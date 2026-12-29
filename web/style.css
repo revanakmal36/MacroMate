@@ -1948,3 +1948,131 @@ select{
   font-weight:600!important;
   margin:0 0 6px!important;
 }
+
+/* === v5.2 Bento, Micros, Opsi C Hydration & Olahraga Activity === */
+:root{--burn:#ea580c;--burn-soft:rgba(234,88,12,.12)}
+:root[data-theme="dark"]{--burn:#fb923c;--burn-soft:rgba(251,146,60,.14)}
+
+/* 3-Row Bento Journal Grid (Zero Dead Space) */
+.vf-bento-rows{display:grid;gap:14px;margin-top:14px}
+.vf-bento-r1,.vf-bento-r3{
+  display:grid;
+  grid-template-columns:minmax(0,1.45fr) minmax(0,.95fr);
+  gap:14px;
+  align-items:stretch;
+}
+.vf-bento-r1 > .card,.vf-bento-r3 > .card{
+  display:flex;flex-direction:column;justify-content:space-between;
+}
+.vf-bento-pair{display:grid;grid-template-rows:1fr auto;gap:14px}
+.vf-bento-pair > .card{display:flex;flex-direction:column;justify-content:center}
+.vf-bento-r2{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:14px;
+  align-items:stretch;
+}
+.vf-bento-r2 > .card{
+  display:flex;flex-direction:column;justify-content:space-between;
+}
+@media(max-width:960px){
+  .vf-bento-r2{grid-template-columns:1fr 1fr}
+  .vf-bento-r2 > .card:last-child{grid-column:1 / -1}
+}
+@media(max-width:860px){
+  .vf-bento-r1,.vf-bento-r3,.vf-bento-r2{grid-template-columns:1fr}
+  .vf-bento-r2 > .card:last-child{grid-column:auto}
+}
+
+/* Micronutrients direct-expand disclosure */
+.vf-micro-disclosure{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.vf-micro-trigger{
+  width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:4px 2px;border:0;background:transparent;cursor:pointer;text-align:left;color:var(--ink);
+}
+.vf-micro-trigger-left{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:.83rem}
+.vf-micro-quick{color:var(--muted);font-size:.8rem}
+.vf-micro-chev{display:inline-flex;align-items:center;gap:4px;color:var(--brand-text,var(--brand));font-size:.8rem;font-weight:600;white-space:nowrap}
+.vf-micro-chev svg{transition:transform .2s ease}
+.vf-micro-chev.open svg{transform:rotate(180deg)}
+.vf-micro-panel{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.vf-micro-row{
+  display:grid;grid-template-columns:minmax(120px,1.25fr) minmax(80px,1.25fr) 98px 44px;
+  align-items:center;gap:10px;padding:7px 2px;border-top:1px solid var(--line);
+}
+.vf-micro-row:first-child{border-top:0}
+.vf-micro-name{font-weight:600;font-size:.83rem}
+.vf-micro-sub{display:block;font-size:.71rem;color:var(--muted)}
+.vf-micro-bar{height:5px;border-radius:99px;background:var(--surface-2);overflow:hidden}
+.vf-micro-bar i{display:block;height:100%;border-radius:99px}
+.vf-micro-amt{text-align:right;font-size:.8rem;color:var(--muted)}
+.vf-micro-amt strong{color:var(--ink)}
+.vf-micro-pct{text-align:right;font-size:.78rem;font-weight:700}
+.vf-micro-pct.ok{color:var(--brand-text,var(--brand))}
+.vf-micro-pct.warn{color:#d97706}
+.vf-micro-pct.low{color:var(--muted)}
+@media(max-width:580px){
+  .vf-micro-row{grid-template-columns:1fr 82px 42px}
+  .vf-micro-bar{display:none}
+}
+
+/* Opsi C Hydration Card */
+.vf-hy-val{font-family:var(--font-display);font-size:1.3rem;font-weight:800;letter-spacing:-.02em;margin-top:2px}
+.vf-hy-val small{font-family:var(--font-body);font-size:.82rem;font-weight:500;color:var(--muted)}
+.vf-cups{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:5px}
+.vf-cup{height:13px;border-radius:4px;background:var(--surface-2);overflow:hidden;position:relative}
+.vf-cup i{position:absolute;inset:0 auto 0 0;background:var(--water,#0284c7);transition:width .25s ease}
+.vf-cup-meta{display:flex;justify-content:space-between;font-size:.74rem;color:var(--muted);margin-top:6px}
+.vf-hy-log{border-top:1px solid var(--line);padding-top:8px;margin-bottom:10px;display:grid;gap:4px}
+.vf-hy-log-title{font-size:.72rem;color:var(--muted);font-weight:600}
+.vf-hy-log-row{display:flex;justify-content:space-between;font-size:.77rem;color:var(--muted)}
+.vf-hy-log-row strong{color:var(--ink);font-weight:600}
+.vf-hy-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.vf-hy-actions .ghost{height:31px;padding:0 10px;font-size:.78rem}
+.vf-hy-primary{background:rgba(56,189,248,.14)!important;border-color:transparent!important;color:var(--water,#0284c7)!important}
+.vf-hy-undo{color:var(--muted)!important;margin-left:auto}
+
+/* Journal Activity Summary Card */
+.vf-burn-num{font-family:var(--font-display);font-size:1.3rem;font-weight:800;color:var(--burn);line-height:1;white-space:nowrap}
+.vf-burn-num span{font-family:var(--font-body);font-size:.78rem;font-weight:600;color:var(--muted)}
+.vf-switch-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:8px 0 10px;font-size:.79rem}
+.vf-switch-row strong{display:block;font-size:.8rem}
+.vf-switch{position:relative;width:36px;height:20px;flex:none;display:inline-block}
+.vf-switch input{opacity:0;width:0;height:0}
+.vf-slider{position:absolute;inset:0;border-radius:99px;background:var(--line);cursor:pointer;transition:.2s}
+.vf-slider:before{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.2s}
+.vf-switch input:checked + .vf-slider{background:var(--brand)}
+.vf-switch input:checked + .vf-slider:before{transform:translateX(16px)}
+.vf-act-cta{display:flex!important;align-items:center;justify-content:center;width:100%;text-decoration:none!important;font-size:.8rem!important;height:34px!important}
+
+/* Olahraga Tab Activity + Weighted Load + Home Workout Builder */
+.vf-olahraga-add{display:grid;gap:14px;margin-bottom:16px}
+.vf-step-notice{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  padding:11px 14px;border-radius:12px;background:var(--surface-2);font-size:.82rem;
+}
+.vf-olahraga-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:14px;align-items:start}
+.vf-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.vf-full{grid-column:1 / -1}
+.vf-hw-box{background:var(--surface-2);border-radius:12px;padding:12px 14px}
+.vf-hw-add-row{display:grid;grid-template-columns:1.4fr .55fr .7fr .65fr auto;gap:7px;align-items:end}
+.vf-hw-add-row input{height:34px!important;padding:0 9px!important;font-size:.82rem!important}
+.vf-hw-add-row .ghost{height:34px!important}
+.vf-hw-list{margin-top:9px;display:grid;gap:6px}
+.vf-hw-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-radius:9px;background:var(--card);border:1px solid var(--line);font-size:.82rem}
+.vf-rm-btn{border:0;background:transparent;color:var(--muted);cursor:pointer;width:26px;height:26px;border-radius:7px;font-size:1.1rem;line-height:1}
+.vf-rm-btn:hover{background:var(--surface-2);color:var(--ink)}
+.vf-act-item{padding:11px 0;border-top:1px solid var(--line)}
+.vf-act-item:first-child{border-top:0;padding-top:2px}
+.vf-src-chip{font-size:.69rem;font-weight:600;background:var(--surface-2);color:var(--muted);padding:1px 6px;border-radius:5px;margin-left:4px}
+.vf-act-moves{margin-top:7px;padding:8px 10px;border-radius:9px;background:var(--surface-2);display:grid;gap:3px;font-size:.78rem}
+.vf-act-moves div{display:flex;justify-content:space-between;gap:10px}
+@media(max-width:900px){
+  .vf-olahraga-grid{grid-template-columns:1fr}
+}
+@media(max-width:640px){
+  .vf-form-grid{grid-template-columns:1fr}
+  .vf-hw-add-row{grid-template-columns:1fr 1fr}
+  .vf-hw-name{grid-column:1 / -1}
+  .vf-hw-add-row .ghost{grid-column:1 / -1}
+}

@@ -1,5 +1,5 @@
-import {lang,words} from './language.js?v=v4-2';
-import {api} from './core.js?v=v4-2';
+import {lang,words} from './language.js?v=v5-2';
+import {api} from './core.js?v=v5-2';
 export {words};
 const numberWords=['satu|one|first|pertama','dua|two|second|kedua','tiga|three|third|ketiga','empat|four|fourth|keempat','lima|five|fifth|kelima','enam|six|sixth|keenam','tujuh|seven|seventh|ketujuh','delapan|eight|eighth|kedelapan'];
 export function choiceNumber(value){
@@ -25,7 +25,7 @@ export function bindVoice(button,status,accept){
   const native=window.ReactNativeWebView;
   const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
   const canRecord=Boolean(navigator.mediaDevices?.getUserMedia&&typeof window.MediaRecorder==='function');
-  const speechLang=lang==='en'?'en-US':'id-ID';
+  const speechLang=({id:'id-ID',en:'en-US',zh:'zh-CN',es:'es-ES',fr:'fr-FR',ar:'ar-SA',ja:'ja-JP',ko:'ko-KR'})[lang]||'id-ID';
   if(!native&&!Recognition&&!canRecord){status.textContent=failure('unavailable');return}
   const dialog=button.closest('dialog');
   let rec,mediaRec,mediaStream,recChunks=[],timer,cleanupObserver,ended=false,captured='',recordingMode=false;
@@ -57,10 +57,12 @@ export function bindVoice(button,status,accept){
      if(ended||!recChunks.length){done('','no-speech');return}
      if(status.isConnected)status.textContent=words('Memproses suara…','Transcribing voice…');
      try{
-      const blob=new Blob(recChunks,{type:mediaRec.mimeType||'audio/webm'});
+      const mimeType=mediaRec.mimeType||'audio/webm';
+      const ext=mimeType.includes('mp4')?'mp4':(mimeType.includes('ogg')?'ogg':'webm');
+      const blob=new Blob(recChunks,{type:mimeType});
       const form=new FormData();
-      form.set('file',blob,'voice.webm');
-      form.set('language',lang==='en'?'en':'id');
+      form.set('file',blob,'voice.'+ext);
+      form.set('language',['id','en','zh','es','fr','ar','ja','ko'].includes(lang)?lang:'id');
       const res=await api('/voice/transcribe','POST',form);
       done(res?.text?.trim()||'','no-speech');
      }catch(err){
@@ -69,7 +71,7 @@ export function bindVoice(button,status,accept){
      }
     };
     mediaRec.start(250);
-    if(status.isConnected)status.textContent=words('🔴 Merekam suara… ucapkan bahan lalu ketuk tombol lagi (maks 6 dtk)','🔴 Recording… speak ingredient then tap button again (max 6s)');
+    if(status.isConnected)status.textContent=words('Merekam suara… ucapkan bahan lalu ketuk tombol lagi (maks 6 dtk)','Recording… speak ingredient then tap button again (max 6s)');
     clearTimeout(timer);
     timer=setTimeout(()=>{if(mediaRec&&mediaRec.state==='recording')mediaRec.stop()},6000);
    }catch(err){
