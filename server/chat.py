@@ -13,6 +13,7 @@ from . import auth, recipes, vision, workouts
 from .db import db
 from .models import Biometrics
 from .nutrition import NUTRIENTS, calculate, today
+from .micronutrients import sum_daily_micronutrients
 
 router = APIRouter()
 logger = logging.getLogger("uvicorn.error")
@@ -54,7 +55,7 @@ EVIDENCE = {
         "Adults should aim for 150–300 min/week moderate aerobic activity plus >=2 days/week muscle strengthening.",
     ),
     "menu": (
-        "MacroMate · Katalog Gizi TKPI & USDA",
+        "VibeFuel · Katalog Gizi TKPI & USDA",
         "https://repository.kemkes.go.id/book/777",
         "Meal suggestions are computed from TKPI Kemenkes 2017 & USDA SR Legacy.",
     ),
@@ -83,6 +84,7 @@ class Question(BaseModel):
     history: list[Turn] = Field(default_factory=list, max_length=6)
     language: Literal["id", "en"] = "id"
     include_context: bool = False
+    activity_summary: dict | None = None
 
 
 class Answer(BaseModel):
@@ -158,25 +160,28 @@ def _daily_context(user_id: str) -> dict | None:
         )
         if not target:
             return None
-        sums = c.one(
-            """SELECT COALESCE(SUM(i.calories),0) AS calories, COALESCE(SUM(i.carbs_g),0) AS carbs_g,
-                      COALESCE(SUM(i.protein_g),0) AS protein_g, COALESCE(SUM(i.fat_g),0) AS fat_g,
-                      COALESCE(SUM(COALESCE(i.fiber_g,0)),0) AS fiber_g
+        items = c.all(
+            """SELECT i.*
                FROM meal_log_items i JOIN meal_logs m ON m.id=i.meal_log_id
-               WHERE m.user_id=? AND m.logged_date=? AND m.status='confirmed'""",
+               WHERE m.user_id=? AND m.logged_date=? AND m.status='confirmed'
+               ORDER BY m.created_at, i.id""",
             (user_id, day),
         )
         water = c.one(
             "SELECT COALESCE(SUM(amount_ml),0) AS ml FROM water_logs WHERE user_id=? AND logged_date=?",
             (user_id, day),
         )
-    consumed = {k: round(float(sums[k]), 1) for k in (*NUTRIENTS, "fiber_g")}
+        cat_count = c.one("SELECT COUNT(*) AS n FROM foods")
+    consumed = {k: round(sum(float(i.get(k) or 0.0) for i in items), 1) for k in NUTRIENTS}
+    micros = sum_daily_micronutrients([{"status": "confirmed", "items": items}])
+    consumed.update(micros)
     remaining = {
         "calories": round(float(target["target_calories"]) - consumed["calories"], 1),
         "carbs_g": round(float(target["carbs_g"]) - consumed["carbs_g"], 1),
         "protein_g": round(float(target["protein_g"]) - consumed["protein_g"], 1),
         "fat_g": round(float(target["fat_g"]) - consumed["fat_g"], 1),
     }
+    water_target_ml = int(max(1500, min(3500, round(float(target["weight_kg"]) * 35 / 50) * 50)))
     return {
         "date": day,
         "goal_type": target["goal_type"],
@@ -185,7 +190,10 @@ def _daily_context(user_id: str) -> dict | None:
         "target_calories": round(float(target["target_calories"]), 1),
         "consumed": consumed,
         "remaining": remaining,
+        "logged_foods_today": [f"{i['item_name']} ({round(float(i['weight_g']))}g)" for i in items[:15]],
         "water_ml": int(water["ml"]) if water else 0,
+        "water_target_ml": water_target_ml,
+        "catalog_foods_count": int(cat_count["n"]) if cat_count else 0,
     }
 
 
@@ -311,6 +319,22 @@ def _offline_fallback(user_id: str, question: str, lang: str, ctx: dict | None, 
             "sources": [{"name": EVIDENCE["diet"][0], "url": EVIDENCE["diet"][1]}],
             "mode": "reference_fallback",
         }
+    if any(w in q for w in ("mikro", "micro", "natrium", "sodium", "garam", "magnesium", "kalium", "potassium", "kalsium", "calcium", "zat besi", "iron", "vitamin", "serat", "fiber")):
+        if ctx and ctx.get("consumed"):
+            c_m = ctx["consumed"]
+            txt = (
+                f"Ringkasan mikronutrisi tercatamu hari ini: Gula {c_m.get('sugar_g', 0)} g (batas maks 50 g), "
+                f"Serat {c_m.get('fiber_g', 0)} g (target 30 g), Natrium {c_m.get('sodium_mg', 0)} mg (batas maks 2.000 mg), "
+                f"Magnesium {c_m.get('magnesium_mg', 0)} mg, Kalium {c_m.get('potassium_mg', 0)} mg, Kalsium {c_m.get('calcium_mg', 0)} mg, "
+                f"Zat Besi {c_m.get('iron_mg', 0)} mg, Vitamin D {c_m.get('vitamin_d_mcg', 0)} mcg, Vitamin C {c_m.get('vitamin_c_mg', 0)} mg, "
+                f"dan Vitamin B12 {c_m.get('vitamin_b12_mcg', 0)} mcg. Tambahkan sayur hijau, buah, ikan/telur, atau kacang-kacangan untuk melengkapi yang masih rendah."
+                if not en else
+                f"Today's micronutrients: Sugar {c_m.get('sugar_g', 0)} g (max 50 g), Fiber {c_m.get('fiber_g', 0)} g (goal 30 g), "
+                f"Sodium {c_m.get('sodium_mg', 0)} mg (max 2,000 mg), Magnesium {c_m.get('magnesium_mg', 0)} mg, Potassium {c_m.get('potassium_mg', 0)} mg, "
+                f"Calcium {c_m.get('calcium_mg', 0)} mg, Iron {c_m.get('iron_mg', 0)} mg, Vitamin D {c_m.get('vitamin_d_mcg', 0)} mcg, "
+                f"Vitamin C {c_m.get('vitamin_c_mg', 0)} mg, Vitamin B12 {c_m.get('vitamin_b12_mcg', 0)} mcg."
+            )
+            return {"text": txt, "sources": [{"name": EVIDENCE["diet"][0], "url": EVIDENCE["diet"][1]}], "mode": "reference_fallback"}
     if any(w in q for w in ("air", "minum", "hidrasi", "water")):
         return {
             "text": "Kebutuhan cairan harian umumnya sekitar 30–35 ml per kg berat badan (sekitar 2–2,5 liter/hari), dan perlu ditambah saat cuaca panas atau berolahraga."
@@ -333,19 +357,45 @@ def _offline_fallback(user_id: str, question: str, lang: str, ctx: dict | None, 
 async def _call_chat_provider(prov: str, messages: list[dict]) -> Answer:
     async with httpx.AsyncClient(timeout=httpx.Timeout(55, connect=6), trust_env=(prov != "ollama")) as client:
         if prov == "groq":
+            groq_models = list(dict.fromkeys([
+                os.getenv("GROQ_CHAT_MODEL") or "llama-3.3-70b-versatile",
+                "llama-3.3-70b-versatile",
+                "llama-3.1-8b-instant",
+            ]))
+            for gm in groq_models:
+                res = await client.post(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    headers={"Authorization": "Bearer " + os.environ["GROQ_API_KEY"].strip()},
+                    json={
+                        "model": gm,
+                        "messages": messages,
+                        "temperature": 0.45,
+                        "max_completion_tokens": 1400,
+                        "response_format": {"type": "json_object"},
+                    },
+                )
+                if res.status_code in (400, 404, 429, 500, 502, 503, 504):
+                    continue
+                res.raise_for_status()
+                return _parse_answer(res.json()["choices"][0]["message"]["content"])
+            raise HTTPException(503, "Model chat Groq sedang sibuk.")
+
+        if prov == "openrouter":
             res = await client.post(
-                "https://api.groq.com/openai/v1/chat/completions",
-                headers={"Authorization": "Bearer " + os.environ["GROQ_API_KEY"].strip()},
+                "https://openrouter.ai/api/v1/chat/completions",
+                headers={
+                    "Authorization": "Bearer " + os.environ["OPENROUTER_API_KEY"].strip(),
+                    "HTTP-Referer": "https://macro-mate-chi.vercel.app",
+                    "X-Title": "VibeFuel",
+                },
                 json={
-                    "model": os.getenv("GROQ_CHAT_MODEL") or vision.model_name("groq"),
+                    "model": os.getenv("OPENROUTER_CHAT_MODEL") or "google/gemini-2.5-flash",
                     "messages": messages,
                     "temperature": 0.45,
-                    "max_completion_tokens": 1200,
+                    "max_tokens": 1400,
                     "response_format": {"type": "json_object"},
                 },
             )
-            if res.status_code == 429:
-                raise HTTPException(429, "Kuota Groq tercapai.")
             res.raise_for_status()
             return _parse_answer(res.json()["choices"][0]["message"]["content"])
 
@@ -476,7 +526,7 @@ async def chat(body: Question, user=Depends(auth.current)):
     if not providers:
         return _offline_fallback(user, body.question, reply_lang, ctx, wants_menu, wants_workout)
 
-    prompt = """You are MacroMate, a warm, responsive, interactive Nutrition, Fitness & Wellness Coach.
+    prompt = """You are VibeFuel, a warm, responsive, interactive Nutrition, Fitness & Wellness Coach.
 
 Language rule (VERY IMPORTANT):
 - Always mirror the exact language of the user's latest message: if the user asks in Indonesian, reply naturally in Indonesian even when the app's default UI language is English; if the user asks in English, reply naturally in English even when the app's default UI language is Indonesian.
@@ -487,7 +537,7 @@ Scope & behavior:
 - Respond warmly and naturally to friendly greetings or casual check-ins (e.g., "apa kabar", "how are you", "lagi capek", "bingung mulai dari mana"), then gently invite a nutrition/workout topic.
 - If the user asks something completely unrelated to health, nutrition, or fitness (e.g., coding, politics, celebrity gossip, math homework), politely decline in 1–2 friendly sentences and remind them you focus on nutrition, fitness, and wellness.
 - Do not diagnose medical conditions, prescribe medication, or recommend extreme/unsafe diets; advise consulting a doctor or registered dietitian for clinical/medical concerns.
-- When `user_journal_summary` is provided, personalize your advice to their actual remaining calories, macros, weight goal, and water intake today.
+- When `user_journal_summary` is provided, personalize your advice to their actual logged foods today (`logged_foods_today`), remaining calories, macros, all 10 micronutrients (sugar, fiber, sodium, magnesium, potassium, calcium, iron, vitamin D/C/B12), hydration (`water_ml`/`water_target_ml`), and logged workouts (`activity_today`). Give concrete, actionable adjustments based on what they already ate and trained today.
 - When `recommended_menus` is provided, feature 2–3 concrete dishes from it with their calories, macros, and ingredients.
 - When `recommended_workouts` is provided, feature concrete exercises from it with sets/reps and brief step-by-step form tips.
 
@@ -500,6 +550,8 @@ Return ONLY valid JSON: {"text": "your helpful conversational reply without mark
         "Detected user message language: " + ("English" if reply_lang == "en" else "Indonesian"),
     ]
     if ctx:
+        if body.activity_summary and isinstance(body.activity_summary, dict):
+            ctx["activity_today"] = body.activity_summary
         sys_parts.append("user_journal_summary: " + json.dumps(ctx))
     if menu_items:
         compact_menus = [

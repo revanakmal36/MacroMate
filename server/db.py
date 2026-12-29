@@ -131,6 +131,52 @@ def db(write=False):
 
 
 _MICROS_MIGRATED = False
+_V53_MIGRATED = False
+
+_V53_COOKED_FOODS = (
+    # id, name, source, source_ref, kcal, carbs, prot, fat, fiber, sugar, sodium, mg, k, ca, fe, vitd, vitc, vitb12
+    ("ID-TAHU-BK", "Tahu bumbu kuning", "tkpi_kemenkes", "ID-TAHU-BK", 128.0, 3.2, 9.8, 8.6, 0.5, 1.2, 340.0, 32.0, 145.0, 130.0, 1.7, 0.0, 1.5, 0.0),
+    ("ID-TAHU-TM", "Tahu tumis", "tkpi_kemenkes", "ID-TAHU-TM", 122.0, 3.0, 9.6, 8.0, 0.4, 1.0, 310.0, 30.0, 138.0, 128.0, 1.6, 0.0, 1.0, 0.0),
+    ("ID-TAHU-BL", "Tahu balado", "tkpi_kemenkes", "ID-TAHU-BL", 145.0, 5.2, 9.2, 9.8, 0.8, 2.8, 420.0, 30.0, 165.0, 125.0, 1.7, 0.0, 8.0, 0.0),
+    ("ID-TAHU-BC", "Tahu bacem", "tkpi_kemenkes", "ID-TAHU-BC", 158.0, 11.5, 9.5, 8.2, 0.4, 8.2, 410.0, 32.0, 155.0, 130.0, 1.8, 0.0, 0.5, 0.0),
+    ("ID-TAHU-SM", "Tahu semur", "tkpi_kemenkes", "ID-TAHU-SM", 138.0, 7.8, 9.4, 7.8, 0.4, 5.2, 390.0, 30.0, 150.0, 128.0, 1.7, 0.0, 0.5, 0.0),
+    ("ID-PUYUH-RB", "Telur puyuh rebus", "usda", "ID-PUYUH-RB", 158.0, 0.4, 13.1, 11.1, 0.0, 0.4, 141.0, 13.0, 132.0, 64.0, 3.65, 1.4, 0.0, 1.58),
+    ("ID-PUYUH-BM", "Telur puyuh bumbu kuning", "tkpi_kemenkes", "ID-PUYUH-BM", 178.0, 2.4, 12.6, 13.2, 0.2, 1.1, 360.0, 14.0, 148.0, 66.0, 3.5, 1.4, 1.5, 1.5),
+    ("ID-SAWI-TM", "Tumis sawi hijau", "tkpi_kemenkes", "ID-SAWI-TM", 52.0, 3.8, 2.3, 3.2, 2.1, 1.0, 260.0, 22.0, 260.0, 105.0, 1.8, 0.0, 32.0, 0.0),
+    ("ID-PAKCOY-TM", "Tumis pakcoy", "tkpi_kemenkes", "ID-PAKCOY-TM", 48.0, 3.2, 2.1, 3.0, 1.8, 1.1, 250.0, 19.0, 252.0, 105.0, 0.9, 0.0, 36.0, 0.0),
+    ("ID-KANGKUNG-TM", "Tumis kangkung", "tkpi_kemenkes", "ID-KANGKUNG-TM", 64.0, 4.5, 2.8, 4.1, 2.4, 1.2, 320.0, 58.0, 312.0, 78.0, 2.1, 0.0, 30.0, 0.0),
+    ("ID-TEMPE-OR", "Tempe orek", "tkpi_kemenkes", "ID-TEMPE-OR", 225.0, 16.5, 14.8, 11.2, 4.2, 7.5, 420.0, 76.0, 380.0, 110.0, 2.6, 0.0, 1.0, 0.1),
+    ("ID-TEMPE-BC", "Tempe bacem", "tkpi_kemenkes", "ID-TEMPE-BC", 212.0, 14.2, 15.1, 10.4, 4.0, 6.8, 390.0, 78.0, 390.0, 112.0, 2.7, 0.0, 0.5, 0.1),
+)
+
+
+def _ensure_v53_schema(c):
+    global _V53_MIGRATED
+    if _V53_MIGRATED:
+        return
+    c.run(
+        """CREATE TABLE IF NOT EXISTS scan_feedback(
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            ai_item_name TEXT NOT NULL,
+            ai_cooking_method TEXT NOT NULL DEFAULT '',
+            corrected_name TEXT NOT NULL,
+            ai_weight_g REAL,
+            corrected_weight_g REAL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )"""
+    )
+    for r in _V53_COOKED_FOODS:
+        c.run(
+            """INSERT INTO foods(
+                id,name,source,source_ref,calories,carbs_g,protein_g,fat_g,fiber_g,
+                sugar_g,sodium_mg,magnesium_mg,potassium_mg,calcium_mg,iron_mg,
+                vitamin_d_mcg,vitamin_c_mg,vitamin_b12_mcg
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(id) DO NOTHING""",
+            r,
+        )
+    _V53_MIGRATED = True
 
 
 def _ensure_micro_columns(c):
@@ -154,10 +200,11 @@ def init():
     # Fast path on Vercel serverless: skip heavy seeding/dedupe if Neon DB is already initialized.
     if IS_VERCEL and PG:
         try:
-            with db(not _MICROS_MIGRATED) as c:
+            with db(not (_MICROS_MIGRATED and _V53_MIGRATED)) as c:
                 row = c.one("SELECT COUNT(*) AS n FROM foods")
                 if row and int(row["n"]) >= 100:
                     _ensure_micro_columns(c)
+                    _ensure_v53_schema(c)
                     return
         except Exception:
             pass
@@ -183,6 +230,7 @@ def init():
             elif "fiber_g" not in {col["name"] for col in c.all(f"PRAGMA table_info({table})")}:
                 c.run(f"ALTER TABLE {table} ADD COLUMN fiber_g REAL CHECK({constraint})")
         _ensure_micro_columns(c)
+        _ensure_v53_schema(c)
 
         # Optional PostgreSQL trigram index for faster typo-tolerant food search.
         if PG:

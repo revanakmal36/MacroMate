@@ -10,7 +10,7 @@ const el = (tag, text = '') => {
 
 const styles = el('link');
 styles.rel = 'stylesheet';
-styles.href = new URL('./nutrition-chat.css?v=v5-2-2', import.meta.url).href;
+styles.href = new URL('./nutrition-chat.css?v=v5-3-0', import.meta.url).href;
 document.head.append(styles);
 
 function bubble(role, author, text, sources = []) {
@@ -114,8 +114,8 @@ launch.onclick = () => {
   ctxCheck.type = 'checkbox';
   ctxCheck.checked = true;
   const ctxSpan = el('span', words(
-    'Sertakan ringkasan kalori & makro hari ini agar jawaban lebih personal',
-    'Include today’s calorie & macro summary for tailored advice'
+    'Sertakan kalori, makro, 10 mikronutrisi & aktivitas hari ini',
+    'Include today’s calories, macros, 10 micronutrients & workouts'
   ));
   ctxLabel.append(ctxCheck, ctxSpan);
 
@@ -146,11 +146,28 @@ launch.onclick = () => {
     quickBar.hidden = true;
     status.textContent = words('Menyusun jawaban…', 'Preparing answer…');
     try {
+      let activity_summary = null;
+      if (ctxCheck.checked) {
+        try {
+          const allAct = JSON.parse(localStorage.getItem('macromate-activities-v1') || '{}');
+          const d = new Date();
+          const dayKey = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+          const list = Array.isArray(allAct[dayKey]) ? allAct[dayKey] : [];
+          if (list.length) {
+            activity_summary = {
+              sessions: list.length,
+              total_kcal: list.reduce((s, a) => s + (Number(a.kcal) || 0), 0),
+              items: list.slice(0, 6).map(a => `${a.type || 'Workout'} ${a.duration_min || 0}m (${a.kcal || 0} kkal)`),
+            };
+          }
+        } catch {}
+      }
       const result = await api('/chat', 'POST', {
         question,
         history: history.slice(-6),
         language: lang,
         include_context: ctxCheck.checked,
+        activity_summary,
       });
       if (!dialog.isConnected) return;
       log.append(

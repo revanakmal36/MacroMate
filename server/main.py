@@ -1021,7 +1021,28 @@ def confirm(mid: str, body: Meal, lang: str = lang_dep, user=user_dep):
         row = meal_header(c, mid, user)
         if row["status"] == "confirmed":
             return meal_view(c, mid, user, lang)
-        write_items(c, user, mid, body, refresh_choices(c, json.loads(row["ai_raw_response"])))
+        choices = refresh_choices(c, json.loads(row["ai_raw_response"] or "[]"))
+        write_items(c, user, mid, body, choices)
+        # Self-improving AI scan loop: record when user corrects food identity or weight >= 15%
+        try:
+            for item in body.items:
+                if item.candidate is not None and 0 <= item.candidate < len(choices):
+                    cand = choices[item.candidate]
+                    ai_name = str(cand.get("item_name") or "").strip()
+                    ai_method = str(cand.get("cooking_method") or "").strip()
+                    ai_w = float(cand.get("weight_g") or 0.0)
+                    chosen_food = c.one("SELECT name FROM foods WHERE id=?", (item.food_id,)) if item.food_id else None
+                    corr_name = (chosen_food["name"] if chosen_food else ai_name).strip()
+                    name_changed = bool(ai_name and corr_name and ai_name.lower() != corr_name.lower())
+                    weight_changed = bool(ai_w > 0 and abs(item.weight_g - ai_w) / ai_w >= 0.15)
+                    if name_changed or weight_changed:
+                        c.run(
+                            """INSERT INTO scan_feedback(id,user_id,ai_item_name,ai_cooking_method,corrected_name,ai_weight_g,corrected_weight_g)
+                               VALUES(?,?,?,?,?,?,?)""",
+                            (uid(), user, ai_name[:100], ai_method[:60], corr_name[:100], ai_w, float(item.weight_g)),
+                        )
+        except Exception:
+            pass
         return meal_view(c, mid, user, lang)
 
 
@@ -1072,13 +1093,41 @@ def _candidate_from_food(item, food):
     )
 
 
+def _is_raw_label(text: str) -> bool:
+    low = f" {(text or '').lower()} "
+    return any(tok in low for tok in (" mentah", "mentah ", " raw", "raw ", ", raw", "uncooked"))
+
+
 def _match_local_or_usda(c, item):
     name = item.item_name.lower().strip()
-    aliases = {"nasi": "nasi putih", "nasi kukus": "nasi putih", "telur ayam rebus": "telur rebus"}
+    method_low = (item.cooking_method or "").lower().strip()
+    wants_raw = _is_raw_label(name) or _is_raw_label(method_low) or _is_raw_label(item.search_en)
+
+    def _safe(candidate):
+        if not candidate:
+            return None
+        if not wants_raw and _is_raw_label(candidate.get("name") or ""):
+            return None
+        return candidate
+
+    aliases = {
+        "nasi": "nasi putih",
+        "nasi kukus": "nasi putih",
+        "telur ayam rebus": "telur rebus",
+        "tahu kuning": "tahu bumbu kuning",
+        "tahu bumbu": "tahu bumbu kuning",
+        "tahu opor": "tahu bumbu kuning",
+        "tahu santan": "tahu bumbu kuning",
+        "telur puyuh": "telur puyuh rebus",
+        "sawi hijau tumis": "tumis sawi hijau",
+        "sawi tumis": "tumis sawi hijau",
+        "pakcoy tumis": "tumis pakcoy",
+        "kangkung tumis": "tumis kangkung",
+    }
     proposed = aliases.get(name, name)
     food = None
     for value in (proposed + " " + item.cooking_method.lower(), proposed):
-        food = c.one("""SELECT * FROM foods WHERE lower(name)=? AND created_by_user_id IS NULL""", (value.strip(),))
+        food = _safe(c.one("""SELECT * FROM foods WHERE lower(name)=? AND created_by_user_id IS NULL""", (value.strip(),)))
         if food:
             return food
     id_aliases = {
@@ -1098,12 +1147,12 @@ def _match_local_or_usda(c, item):
         food = c.one("SELECT * FROM foods WHERE id=? AND created_by_user_id IS NULL", (fid,))
         if food:
             return food
-    food = local_names.resolve(c, name, item.cooking_method)
+    food = _safe(local_names.resolve(c, name, item.cooking_method))
     if food:
         return food
     est = item.per_100g
     est_nut = dict(calories=est.calories, carbs_g=est.carbs_g, protein_g=est.protein_g, fat_g=est.fat_g, fiber_g=est.fiber_g)
-    food = catalog.find_existing_food(c, item.item_name, item.search_en, est_nut)
+    food = _safe(catalog.find_existing_food(c, item.item_name, item.search_en, est_nut))
     if food:
         return food
     method = item.cooking_method.strip().lower()
@@ -1122,9 +1171,11 @@ def _match_local_or_usda(c, item):
     for term in terms:
         ref_id = reference.exact_id(term)
         if ref_id:
-            return reference.add(c, ref_id) or reference.index()[0][ref_id]
+            cand = reference.index()[0].get(ref_id)
+            if _safe(cand):
+                return reference.add(c, ref_id) or cand
     for term in terms:
-        ref_row = reference.best_match(term)
+        ref_row = _safe(reference.best_match(term))
         if ref_row:
             return reference.add(c, ref_row["id"]) or ref_row
     return None
@@ -1220,7 +1271,24 @@ async def scan(
                 raise HTTPException(429, "Kuota pemindaian harian sudah tercapai.")
     key = None
     try:
-        items = await vision.detect_async(image, food_hint=food_hint, language=lang)
+        learned_hints = []
+        try:
+            with db() as c:
+                fb_rows = c.all(
+                    """SELECT ai_item_name, corrected_name, ai_weight_g, corrected_weight_g
+                       FROM scan_feedback
+                       WHERE user_id=? OR created_at >= CURRENT_TIMESTAMP
+                       ORDER BY CASE WHEN user_id=? THEN 0 ELSE 1 END, created_at DESC LIMIT 8""",
+                    (user, user),
+                )
+                for fb in fb_rows:
+                    if fb["ai_item_name"].lower() != fb["corrected_name"].lower():
+                        learned_hints.append(f"Jika terlihat mirip '{fb['ai_item_name']}', pengguna sebelumnya mengoreksi menjadi '{fb['corrected_name']}'.")
+                    elif fb.get("corrected_weight_g"):
+                        learned_hints.append(f"Porsi '{fb['corrected_name']}' pengguna biasanya sekitar {round(float(fb['corrected_weight_g']))} g.")
+        except Exception:
+            pass
+        items = await vision.detect_async(image, food_hint=food_hint, language=lang, learned_hints=learned_hints)
         mid = uid()
         if not vision.HOSTED or os.getenv("S3_BUCKET"):
             key = f"{user}/{mid}.jpg"
