@@ -67,7 +67,7 @@ export function useVoice(web) {
       send(msg.request, {error: 'not-allowed'});
       return;
     }
-    if (!speech || !['id-ID', 'en-US'].includes(msg.language)) {
+    if (!speech || !['id-ID', 'en-US', 'zh-CN', 'es-ES', 'fr-FR', 'ar-SA', 'ja-JP', 'ko-KR'].includes(msg.language)) {
       // Trigger WebView SpeechRecognition fallback now that Android RECORD_AUDIO permission is granted.
       send(msg.request, {error: 'unavailable'});
       return;

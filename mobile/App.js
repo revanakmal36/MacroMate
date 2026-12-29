@@ -1,6 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
 import ExitDialog from './ExitDialog';
-import {ActivityIndicator, Animated, AppState, BackHandler, Linking, Platform, Share, StatusBar, StyleSheet, Text, TouchableOpacity, useColorScheme, View} from 'react-native';
+import {ActivityIndicator, Animated, AppState, BackHandler, Linking, PermissionsAndroid, Platform, Share, StatusBar, StyleSheet, Text, TouchableOpacity, useColorScheme, View} from 'react-native';
 import {SafeAreaProvider, SafeAreaView} from 'react-native-safe-area-context';
 import {WebView} from 'react-native-webview';
 import * as Picker from 'expo-image-picker';
@@ -129,7 +129,7 @@ function Journal() {
       backPending.current = 0;
       return;
     }
-    if (msg.action === 'language' && ['id', 'en'].includes(msg.language)) { setLanguage(msg.language); return; }
+    if (msg.action === 'language' && ['id', 'en', 'zh', 'es', 'fr', 'ar', 'ja', 'ko'].includes(msg.language)) { setLanguage(msg.language); return; }
     if (msg.action === 'theme' && ['light', 'dark'].includes(msg.theme)) { setTheme(msg.theme); return; }
     if (msg.action === 'share-file' && typeof msg.text === 'string') {
       try {
@@ -157,7 +157,7 @@ function Journal() {
       const run = async () => {
         const notifications = require('expo-notifications');
         if (msg.action === 'sync-reminder') { await syncScheduledReminder(notifications, msg); return; }
-        return await requestReminderPermission(notifications, Platform.OS, msg.language === 'en');
+        return await requestReminderPermission(notifications, Platform.OS, msg.language !== 'id');
       };
       const result = reminderQueue.current.then(run);
       reminderQueue.current = result.catch(() => {});
@@ -166,6 +166,25 @@ function Journal() {
         const detail = JSON.stringify({request: msg.request, granted});
         web.current?.injectJavaScript('window.dispatchEvent(new CustomEvent("macromate-reminder-permission",{detail:' + detail + '}));true;');
       }
+      return;
+    }
+    if (msg.action === 'camera-permission') {
+      let granted = true;
+      if (Platform.OS === 'android') {
+        try {
+          const res = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.CAMERA, {
+            title: 'Izin Kamera MacroMate',
+            message: 'MacroMate memerlukan izin kamera untuk memindai barcode, QR Code, dan foto makanan.',
+            buttonPositive: 'Izinkan',
+            buttonNegative: 'Tolak',
+          });
+          granted = res === PermissionsAndroid.RESULTS.GRANTED;
+        } catch {
+          granted = false;
+        }
+      }
+      const detail = JSON.stringify({request: msg.request, granted});
+      web.current?.injectJavaScript('window.dispatchEvent(new CustomEvent("macromate-camera-permission",{detail:' + detail + '}));true;');
       return;
     }
     if (msg.action === 'voice' || msg.action === 'cancel-voice') { await handleVoice(msg); return; }
@@ -181,8 +200,8 @@ function Journal() {
       const result = camera ? await Picker.launchCameraAsync(opts) : await Picker.launchImageLibraryAsync(opts);
       if (result.canceled) return;
       const img = result.assets[0];
-      const actions = Math.max(img.width, img.height) > 720 ? [{resize: img.width >= img.height ? {width: 720} : {height: 720}}] : [];
-      const small = await Manipulator.manipulateAsync(img.uri, actions, {compress: 0.78, format: Manipulator.SaveFormat.JPEG, base64: true});
+      const actions = Math.max(img.width, img.height) > 640 ? [{resize: img.width >= img.height ? {width: 640} : {height: 640}}] : [];
+      const small = await Manipulator.manipulateAsync(img.uri, actions, {compress: 0.72, format: Manipulator.SaveFormat.JPEG, base64: true});
       publish({base64: small.base64});
     } catch { publish({error: 'Foto gagal dibaca. Coba lagi atau pilih gambar lain.'}); }
     finally { inCamera.current = false; }
@@ -211,17 +230,17 @@ function Journal() {
   }
 
   const dark = theme === 'dark';
-  const bg = dark ? '#111815' : '#f8f8f1';
-  const fg = dark ? '#f2f6f3' : '#233c30';
-  const sub = dark ? '#c0d1c7' : '#425948';
-  const accent = dark ? '#9be04e' : '#233c30';
-  const accentFg = dark ? '#0d1612' : '#f8f8f1';
+  const bg = dark ? '#0d1017' : '#f4f6f4';
+  const fg = dark ? '#f1f5f9' : '#111827';
+  const sub = dark ? '#94a3b8' : '#4b5563';
+  const accent = dark ? '#34d399' : '#059669';
+  const accentFg = dark ? '#061a14' : '#ffffff';
   const offline = !origin || error;
 
   return h(
     SafeAreaView,
     {style: [style.fill, {backgroundColor: bg}]},
-    h(ExitDialog, {visible: exitVisible, english: language === 'en', onCancel: dismissExit, onExit: () => { dismissExit(); BackHandler.exitApp(); }}),
+    h(ExitDialog, {visible: exitVisible, english: language !== 'id', onCancel: dismissExit, onExit: () => { dismissExit(); BackHandler.exitApp(); }}),
     h(StatusBar, {barStyle: dark ? 'light-content' : 'dark-content', backgroundColor: bg}),
     offline
       ? h(
@@ -231,7 +250,7 @@ function Journal() {
           h(
             Text,
             {style: [style.body, {color: sub}]},
-            language === 'en'
+            language !== 'id'
               ? origin
                 ? 'Cannot reach the journal server. Check your connection and try again.'
                 : 'Set EXPO_PUBLIC_SERVER_URL to your VibeFuel server and reopen the app.'
@@ -243,7 +262,7 @@ function Journal() {
             ? h(
                 TouchableOpacity,
                 {style: style.button, onPress: retryLoad},
-                h(Text, {style: {color: 'white'}}, language === 'en' ? 'Try again' : 'Coba lagi')
+                h(Text, {style: {color: 'white'}}, language !== 'id' ? 'Try again' : 'Coba lagi')
               )
             : null
         )
@@ -276,7 +295,9 @@ function Journal() {
             allowUniversalAccessFromFileURLs: false,
             allowsInlineMediaPlayback: true,
             mediaCapturePermissionGrantType: 'grantIfSameHostElsePrompt',
-            pullToRefreshEnabled: true,
+            pullToRefreshEnabled: false,
+            textZoom: 100,
+            allowsBackForwardNavigationGestures: true,
             onError: () => { setBooting(false); setError('offline'); },
             style: [style.fill, {backgroundColor: bg}],
           }),
@@ -285,10 +306,10 @@ function Journal() {
                 Animated.View,
                 {pointerEvents: 'none', style: [style.splash, {backgroundColor: bg, opacity: splashOpacity}]},
                 h(View, {style: [style.brandBadge, {backgroundColor: accent}]},
-                  h(Text, {style: [style.brandLetter, {color: accentFg}]}, 'V')
+                  h(Text, {style: [style.brandLetter, {color: accentFg}]}, 'M')
                 ),
-                h(Text, {style: [style.splashTitle, {color: fg}]}, 'VibeFuel'),
-                h(Text, {style: [style.splashSub, {color: sub}]}, language === 'en' ? 'Opening your nutrition journal…' : 'Membuka jurnal gizimu…'),
+                h(Text, {style: [style.splashTitle, {color: fg}]}, 'MacroMate'),
+                h(Text, {style: [style.splashSub, {color: sub}]}, language !== 'id' ? 'Opening your nutrition journal…' : 'Membuka jurnal gizimu…'),
                 h(ActivityIndicator, {size: 'small', color: accent, style: {marginTop: 8}})
               )
             : null

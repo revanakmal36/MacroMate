@@ -1,7 +1,7 @@
-import {tr,lang,locale} from './language.js?v=v4-2';
-import {$,esc,fmt,nutrientText,select,field,meals,sources,api,modal,close,notice,submit,cacheGet,cacheSet,cacheDel} from './core.js?v=v4-2';
-import {words,bindVoice,choiceNumber} from './voice.js?v=v4-2';
-import {photoPanel,updateSummary,loadSnapshot,bindTotalWeight} from './photo-summary.js?v=v4-2';
+import {tr,lang,locale} from './language.js?v=v4-3';
+import {$,esc,fmt,nutrientText,select,field,meals,sources,api,modal,close,notice,submit,cacheGet,cacheSet,cacheDel} from './core.js?v=v4-3';
+import {words,bindVoice,choiceNumber} from './voice.js?v=v4-3';
+import {photoPanel,updateSummary,loadSnapshot,bindTotalWeight} from './photo-summary.js?v=v4-3';
 const units={get butir(){return tr("Butir telur")},get g(){return tr("Gram")},get centong(){return tr("Centong")},get potong(){return tr("Potong")},get sdm(){return tr("Sendok makan")},get mangkuk(){return tr("Mangkuk")}};
 const approximate={butir:50,g:1,centong:100,potong:50,sdm:10,mangkuk:150};
 let editor;
@@ -507,6 +507,16 @@ function barcodeUI(){
    return;
   }
   try{
+   if(window.ReactNativeWebView){
+    const reqId='cam-'+Date.now();
+    const granted=await new Promise(resolve=>{
+     const done=ev=>{if(ev.detail?.request===reqId){window.removeEventListener('macromate-camera-permission',done);resolve(Boolean(ev.detail.granted))}};
+     window.addEventListener('macromate-camera-permission',done);
+     window.ReactNativeWebView.postMessage(JSON.stringify({action:'camera-permission',request:reqId}));
+     setTimeout(()=>{window.removeEventListener('macromate-camera-permission',done);resolve(true)},5000);
+    });
+    if(!granted){err.textContent=words('Izin kamera diperlukan untuk memindai barcode / QR.','Camera permission is required to scan barcodes / QR codes.');return}
+   }
    const detector=new window.BarcodeDetector({formats:['qr_code','data_matrix','ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf']});
    barcodeStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
    const video=$('#barcode-video');
