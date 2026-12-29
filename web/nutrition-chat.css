@@ -7,7 +7,7 @@ dialog.nutrition-chat {
 .nutrition-chat h2 {font-family:var(--font-display);font-weight:700;font-size:1.35rem;line-height:1.2;letter-spacing:-.025em;margin:0}
 .nutrition-chat .chat-log {display:grid;gap:.75rem;max-height:42dvh;overflow:auto;overflow-wrap:anywhere;margin:.75rem 0}
 .chat-line {max-width:92%;padding:.75rem 1rem;border-radius:14px;white-space:pre-wrap;font-family:inherit;font-size:.92rem}
-.chat-line.from-user {justify-self:end;background:var(--primary);color:var(--primary-fg);border-bottom-right-radius:4px}
+.chat-line.from-user {justify-self:end;background:var(--brand,var(--primary));color:var(--brand-fg,#ffffff);border-bottom-right-radius:4px}
 .chat-line.from-user small {color:inherit;opacity:.75}
 .chat-line.from-bot {justify-self:start;background:var(--surface-2);color:var(--ink);border:1px solid var(--line);border-bottom-left-radius:4px}
 .chat-line small {font-weight:600;color:var(--muted);display:block;margin-bottom:3px;font-size:.76rem}
@@ -16,7 +16,7 @@ dialog.nutrition-chat {
 .chat-source {font-size:.8rem;margin-top:4px}
 .nutrition-chat form {margin-top:.75rem}
 .nutrition-chat textarea {width:100%;box-sizing:border-box;padding:.75rem;border:1px solid var(--line);border-radius:12px;resize:vertical;font:inherit;color:var(--ink);background:var(--paper)}
-.nutrition-chat textarea:focus-visible {outline:2px solid var(--ink);outline-offset:1px}
+.nutrition-chat textarea:focus-visible {border-color:var(--brand,#16a34a);outline:2px solid var(--brand-soft,rgba(22,163,74,.2));outline-offset:0}
 .nutrition-chat form .btn {margin-top:.45rem}
 .nutrition-chat .fine,.nutrition-chat [role=status] {font-size:.82rem;color:var(--muted)}
 

@@ -56,7 +56,7 @@ export function mountFastingCard(container){
   container.innerHTML=`
    <div class="rowline">
     <div>
-     <p class="eyebrow">⏱ ${words('Timer Puasa','Fasting Timer')}</p>
+     <p class="eyebrow"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>${words('Timer Puasa','Fasting Timer')}</p>
      <h2 style="margin:2px 0 0">${st.active?(reached?words('Target tercapai!','Goal reached!'):fmtClock(remaining)):(lang==='en'?mode.label_en:mode.label_id)}</h2>
     </div>
     <span class="badge">${st.active?`${pct}%`:words('Siap','Ready')}</span>
@@ -71,7 +71,7 @@ export function mountFastingCard(container){
    <div class="fasting-actions">
     ${st.active
      ? `<button type="button" class="btn" id="fast-stop">${words('Akhiri puasa','End fast')}</button><button type="button" class="ghost" id="fast-back1">${words('Mulai −1 jam','Started −1h')}</button>`
-     : `<button type="button" class="btn" id="fast-start">▶ ${words('Mulai puasa','Start fast')}</button>`}
+     : `<button type="button" class="btn" id="fast-start"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="vertical-align:-2px;margin-right:4px"><polygon points="6 4 20 12 6 20 6 4"/></svg>${words('Mulai puasa','Start fast')}</button>`}
    </div>
    ${hist.length?`<div class="fasting-hist"><small class="fine">${words('Riwayat terakhir:','Recent fasts:')} ${hist.slice(0,3).map(h=>`${esc(h.mode)} (${h.hours}j)`).join(' · ')}</small></div>`:''}
   `;

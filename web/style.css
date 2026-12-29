@@ -1790,3 +1790,161 @@ dialog,#modal{
   .auth-visual-sub{display:none}
   .auth-shell .authbox{padding:24px 20px}
 }
+
+/* === v5.0.3 Full Visual Audit Polish === */
+
+/* 1. Calm Forest Emerald in Dark Mode (white text on deep emerald, zero neon glare) */
+:root[data-theme="dark"]{
+  --brand:#16a34a;
+  --brand-hover:#15803d;
+  --brand-fg:#ffffff;
+  --brand-soft:rgba(22,163,74,.18);
+  --brand-text:#4ade80;
+  --lime:#16a34a;
+}
+
+/* 2. Fix Legacy Lime Leak on Fasting & Portion Chips */
+.portion-chip{
+  background:var(--surface-2)!important;
+  color:var(--muted)!important;
+  border:1px solid var(--line)!important;
+  border-radius:99px!important;
+  font-weight:600!important;
+  transition:background .15s ease,border-color .15s ease,color .15s ease;
+}
+.portion-chip:hover{
+  color:var(--ink)!important;
+  border-color:var(--muted)!important;
+}
+.portion-chip.active{
+  background:var(--brand-soft)!important;
+  border-color:var(--brand)!important;
+  color:var(--brand-text)!important;
+}
+
+/* 3. Fix 7-Day Bar Chart Full-Width Distribution & Flat Metric Tiles */
+.week{
+  width:100%!important;
+  display:flex!important;
+  align-items:flex-end!important;
+  justify-content:space-between!important;
+  gap:8px!important;
+}
+.week .week-bar{
+  flex:1 1 0%!important;
+  min-width:0!important;
+  padding:4px 2px!important;
+}
+.week .week-bar i{
+  width:100%!important;
+  max-width:34px!important;
+  margin:4px auto!important;
+}
+.weekly-stats div{
+  background:var(--surface-2)!important;
+  border:1px solid transparent!important;
+  border-radius:12px!important;
+  padding:11px 14px!important;
+}
+/* 3-item KPI grid in Olahraga: 3 equal columns on desktop so there is no orphan card */
+.weekly-stats:has(> div:nth-child(3):last-child){
+  grid-template-columns:repeat(3,minmax(0,1fr))!important;
+}
+@media(max-width:680px){
+  .weekly-stats:has(> div:nth-child(3):last-child){
+    grid-template-columns:1fr!important;
+  }
+}
+
+/* 4. Clean Action Links (Hydration Batal, Target Harian Links, Science Citations) */
+.water-actions .link, #water-undo{
+  display:inline-flex!important;
+  align-items:center!important;
+  padding:6px 12px!important;
+  border-radius:10px!important;
+  border:1px solid var(--line)!important;
+  background:transparent!important;
+  color:var(--muted)!important;
+  text-decoration:none!important;
+  font-size:.82rem!important;
+  font-weight:600!important;
+}
+.water-actions .link:hover, #water-undo:hover{
+  color:var(--ink)!important;
+  background:var(--surface-2)!important;
+}
+.col-side .rowline a{
+  color:var(--brand-text)!important;
+  text-decoration:none!important;
+  font-weight:600!important;
+  font-size:.86rem!important;
+}
+.col-side .rowline a:hover{
+  text-decoration:underline!important;
+  text-underline-offset:3px!important;
+}
+.box a{
+  color:var(--brand-text)!important;
+  text-decoration:underline!important;
+  text-decoration-color:rgba(74,222,128,.45)!important;
+  text-underline-offset:3px!important;
+}
+:root:not([data-theme="dark"]) .box a{
+  text-decoration-color:rgba(21,128,61,.4)!important;
+}
+
+/* 5. Declutter Misi Harian Pills & Science Eyebrow Badge */
+.goal-pill{
+  background:transparent!important;
+  border:1px solid transparent!important;
+  padding:4px 8px!important;
+  color:var(--muted)!important;
+}
+.goal-pill.done{
+  background:var(--brand-soft)!important;
+  border-color:transparent!important;
+  color:var(--brand-text)!important;
+}
+.box .card > .badge{
+  background:transparent!important;
+  border:0!important;
+  padding:0!important;
+  color:var(--brand-text)!important;
+  font-size:.78rem!important;
+  font-weight:600!important;
+  letter-spacing:.01em!important;
+}
+
+/* 6. Align Olahraga Form Controls & Center Dasar Ilmiah Container */
+.workout-controls{
+  align-items:end!important;
+  gap:12px!important;
+}
+.workout-controls .field{
+  margin:0!important;
+}
+.workout-controls .btn{
+  height:44px!important;
+  margin:0!important;
+  white-space:nowrap!important;
+}
+select{
+  padding-right:34px!important;
+}
+.box{
+  max-width:860px!important;
+  width:100%!important;
+  margin:20px auto 55px!important;
+}
+
+/* 7. Tighten Login Welcome Copy (No Pill Box) */
+.auth-welcome{
+  background:transparent!important;
+  border:0!important;
+  padding:0!important;
+  border-radius:0!important;
+  color:var(--brand-text)!important;
+  font-size:.82rem!important;
+  font-weight:600!important;
+  margin:0 0 6px!important;
+}

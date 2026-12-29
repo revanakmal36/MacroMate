@@ -233,7 +233,7 @@ function Journal() {
   const bg = dark ? '#0b0c0e' : '#f6f7f5';
   const fg = dark ? '#f4f5f7' : '#111318';
   const sub = dark ? '#8e95a2' : '#6b7280';
-  const accent = dark ? '#22c55e' : '#15803d';
+  const accent = dark ? '#16a34a' : '#15803d';
   const accentFg = dark ? '#052010' : '#ffffff';
   const offline = !origin || error;
 
