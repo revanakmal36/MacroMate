@@ -274,7 +274,24 @@ def _parse_off_product(prod: dict, code: str, preferred_lang: str = "id") -> dic
         return None
     brand = (prod.get("brands") or "").split(",")[0].strip()
     full_name = f"{name_raw} ({brand})" if brand and brand.lower() not in name_raw.lower() else name_raw
+    def _opt_num(key: str, scale: float = 1.0, cap: float = 100000.0, small_thresh: float | None = None):
+        raw = nut.get(key)
+        if raw is None:
+            return None
+        try:
+            v = float(raw)
+        except (TypeError, ValueError):
+            return None
+        if v < 0:
+            return None
+        if small_thresh is None or v <= small_thresh:
+            v = v * scale
+        return _clamp(v, cap)
+
     fiber_raw = nut.get("fiber_100g")
+    sodium_mg = _opt_num("sodium_100g", 1000.0, 100000.0, small_thresh=100.0)
+    if sodium_mg is None:
+        sodium_mg = _opt_num("salt_100g", 400.0, 100000.0, small_thresh=100.0)
     return {
         "name": full_name[:100],
         "calories": _clamp(kcal, 1000.0),
@@ -282,6 +299,15 @@ def _parse_off_product(prod: dict, code: str, preferred_lang: str = "id") -> dic
         "protein_g": _clamp(nut.get("proteins_100g"), 100.0),
         "fat_g": _clamp(nut.get("fat_100g"), 100.0),
         "fiber_g": None if fiber_raw is None else _clamp(fiber_raw, 100.0),
+        "sugar_g": _opt_num("sugars_100g", 1.0, 100.0),
+        "sodium_mg": sodium_mg,
+        "magnesium_mg": _opt_num("magnesium_100g", 1000.0, 5000.0, small_thresh=5.0),
+        "potassium_mg": _opt_num("potassium_100g", 1000.0, 20000.0, small_thresh=20.0),
+        "calcium_mg": _opt_num("calcium_100g", 1000.0, 10000.0, small_thresh=10.0),
+        "iron_mg": _opt_num("iron_100g", 1000.0, 500.0, small_thresh=0.5),
+        "vitamin_d_mcg": _opt_num("vitamin-d_100g", 1_000_000.0, 500.0, small_thresh=0.005),
+        "vitamin_c_mg": _opt_num("vitamin-c_100g", 1000.0, 5000.0, small_thresh=5.0),
+        "vitamin_b12_mcg": _opt_num("vitamin-b12_100g", 1_000_000.0, 1000.0, small_thresh=0.005),
     }
 
 
@@ -307,6 +333,10 @@ def _parse_usda_branded(food: dict) -> dict | None:
             kcal = round(4.0 * carbs + 4.0 * prot + 9.0 * fat, 1)
         else:
             return None
+    def _u(num: str, cap: float):
+        val = nut_map.get(num)
+        return None if val is None else _clamp(val, cap)
+
     return {
         "name": full_name[:100],
         "calories": _clamp(kcal, 1000.0),
@@ -314,6 +344,15 @@ def _parse_usda_branded(food: dict) -> dict | None:
         "protein_g": _clamp(prot, 100.0),
         "fat_g": _clamp(fat, 100.0),
         "fiber_g": None if fiber is None else _clamp(fiber, 100.0),
+        "sugar_g": _u("269", 100.0),
+        "sodium_mg": _u("307", 100000.0),
+        "magnesium_mg": _u("304", 5000.0),
+        "potassium_mg": _u("306", 20000.0),
+        "calcium_mg": _u("301", 10000.0),
+        "iron_mg": _u("303", 500.0),
+        "vitamin_d_mcg": _u("328", 500.0),
+        "vitamin_c_mg": _u("401", 5000.0),
+        "vitamin_b12_mcg": _u("418", 1000.0),
     }
 
 

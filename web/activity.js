@@ -105,7 +105,9 @@ export function microDisclosureHtml(consumed, words){
   </button>
   <div class="vf-micro-panel" id="vf-micro-panel" hidden>
    ${listHtml}
-   <p class="fine" style="margin:8px 0 0">${words('Tanda “—” berarti data mikronutrisi tersebut belum tercantum di katalog makanan yang dicatat.', '“—” indicates the food catalog source has not provided that micronutrient yet.')}</p>
+   <p class="fine" style="margin:8px 0 0">${c.micro_estimated
+    ? words('Serat dihitung langsung dari catatan makanan; mikronutrisi lain menggabungkan data label produk dan estimasi referensi TKPI/USDA per 100 g.', 'Fiber is summed directly from logged items; other micronutrients combine product labels with TKPI/USDA per-100g references.')
+    : words('Nilai mikronutrisi dihitung dari catatan makanan terkonfirmasi hari ini.', 'Micronutrient totals are summed from today’s confirmed meal logs.')}</p>
   </div>
  </div>`;
 }

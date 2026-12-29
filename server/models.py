@@ -99,6 +99,15 @@ class Density(Model):
 
 class CatalogDensity(Density):
     fiber_g: float | None = Field(default=None, ge=0, le=100)
+    sugar_g: float | None = Field(default=None, ge=0, le=100)
+    sodium_mg: float | None = Field(default=None, ge=0, le=100000)
+    magnesium_mg: float | None = Field(default=None, ge=0, le=5000)
+    potassium_mg: float | None = Field(default=None, ge=0, le=20000)
+    calcium_mg: float | None = Field(default=None, ge=0, le=10000)
+    iron_mg: float | None = Field(default=None, ge=0, le=500)
+    vitamin_d_mcg: float | None = Field(default=None, ge=0, le=500)
+    vitamin_c_mg: float | None = Field(default=None, ge=0, le=5000)
+    vitamin_b12_mcg: float | None = Field(default=None, ge=0, le=1000)
 
 
 class Food(CatalogDensity):
@@ -168,6 +177,15 @@ class MealTemplateCreate(Model):
 
 class PhotoDensity(Density):
     fiber_g: float = Field(ge=0, le=100)
+    sugar_g: float | None = Field(default=None, ge=0, le=100)
+    sodium_mg: float | None = Field(default=None, ge=0, le=100000)
+    magnesium_mg: float | None = Field(default=None, ge=0, le=5000)
+    potassium_mg: float | None = Field(default=None, ge=0, le=20000)
+    calcium_mg: float | None = Field(default=None, ge=0, le=10000)
+    iron_mg: float | None = Field(default=None, ge=0, le=500)
+    vitamin_d_mcg: float | None = Field(default=None, ge=0, le=500)
+    vitamin_c_mg: float | None = Field(default=None, ge=0, le=5000)
+    vitamin_b12_mcg: float | None = Field(default=None, ge=0, le=1000)
 
 
 class Detection(Model):

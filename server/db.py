@@ -130,13 +130,34 @@ def db(write=False):
         conn.close()
 
 
+_MICROS_MIGRATED = False
+
+
+def _ensure_micro_columns(c):
+    global _MICROS_MIGRATED
+    if _MICROS_MIGRATED:
+        return
+    from .micronutrients import MICRO_FIELDS
+    for table in ("foods", "meal_log_items"):
+        if PG:
+            for col in MICRO_FIELDS:
+                c.run(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {col} REAL")
+        else:
+            existing = {col["name"] for col in c.all(f"PRAGMA table_info({table})")}
+            for col in MICRO_FIELDS:
+                if col not in existing:
+                    c.run(f"ALTER TABLE {table} ADD COLUMN {col} REAL")
+    _MICROS_MIGRATED = True
+
+
 def init():
     # Fast path on Vercel serverless: skip heavy seeding/dedupe if Neon DB is already initialized.
     if IS_VERCEL and PG:
         try:
-            with db() as c:
+            with db(not _MICROS_MIGRATED) as c:
                 row = c.one("SELECT COUNT(*) AS n FROM foods")
                 if row and int(row["n"]) >= 100:
+                    _ensure_micro_columns(c)
                     return
         except Exception:
             pass
@@ -161,6 +182,7 @@ def init():
                 c.run(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS fiber_g REAL CHECK({constraint})")
             elif "fiber_g" not in {col["name"] for col in c.all(f"PRAGMA table_info({table})")}:
                 c.run(f"ALTER TABLE {table} ADD COLUMN fiber_g REAL CHECK({constraint})")
+        _ensure_micro_columns(c)
 
         # Optional PostgreSQL trigram index for faster typo-tolerant food search.
         if PG:

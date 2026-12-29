@@ -32,6 +32,7 @@ from .models import (
     WeightLog,
 )
 from .nutrition import calculate, today, NUTRIENTS, REFERENCES, WIB
+from .micronutrients import MICRO_FIELDS, sum_daily_micronutrients
 
 
 @asynccontextmanager
@@ -458,14 +459,16 @@ async def _resolve_barcode_or_qr(raw_code: str, request: Request, lang: str):
                 protein_g=parsed["protein_g"],
                 fat_g=parsed["fat_g"],
                 fiber_g=parsed["fiber_g"],
+                **{k: parsed.get(k) for k in MICRO_FIELDS},
             )
             with db(True) as c:
                 existing = catalog.find_existing_food(c, row["name"], nutrition=row)
                 if existing:
                     return food_i18n.localize_food(existing, lang)
+                cols = ",".join(row.keys())
+                qs = ",".join("?" for _ in row)
                 c.run(
-                    """INSERT INTO foods(id,name,source,source_ref,created_by_user_id,calories,carbs_g,protein_g,fat_g,fiber_g)
-                       VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING""",
+                    f"INSERT INTO foods({cols}) VALUES({qs}) ON CONFLICT(id) DO NOTHING",
                     tuple(row.values()),
                 )
                 return food_i18n.localize_food(c.one("SELECT * FROM foods WHERE id=?", (fid,)) or row, lang)
@@ -497,14 +500,16 @@ async def _resolve_barcode_or_qr(raw_code: str, request: Request, lang: str):
         protein_g=parsed["protein_g"],
         fat_g=parsed["fat_g"],
         fiber_g=parsed["fiber_g"],
+        **{k: parsed.get(k) for k in MICRO_FIELDS},
     )
     with db(True) as c:
         existing = catalog.find_existing_food(c, row["name"], nutrition=row)
         if existing:
             return food_i18n.localize_food(existing, lang)
+        cols = ",".join(row.keys())
+        qs = ",".join("?" for _ in row)
         c.run(
-            """INSERT INTO foods(id,name,source,source_ref,created_by_user_id,calories,carbs_g,protein_g,fat_g,fiber_g)
-               VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING""",
+            f"INSERT INTO foods({cols}) VALUES({qs}) ON CONFLICT(id) DO NOTHING",
             tuple(row.values()),
         )
         return food_i18n.localize_food(c.one("SELECT * FROM foods WHERE id=?", (fid,)) or row, lang)
@@ -686,10 +691,17 @@ def write_items(c, user, mid, body, candidates):
         amounts = [round(food[k] * item.weight_g / 100, 3) for k in NUTRIENTS]
         fiber = food.get("fiber_g")
         portion_fiber = None if fiber is None else round(fiber * item.weight_g / 100, 3)
+        micro_vals = [
+            None if food.get(k) is None else round(float(food[k]) * item.weight_g / 100, 3)
+            for k in MICRO_FIELDS
+        ]
+        micro_cols = ",".join(MICRO_FIELDS)
+        micro_qs = ",".join("?" for _ in MICRO_FIELDS)
         c.run(
-            """INSERT INTO meal_log_items(id,meal_log_id,food_id,item_name,cooking_method,weight_g,
-               calories,carbs_g,protein_g,fat_g,data_source_label,fiber_g) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (uid(), mid, food_id, name, item.cooking_method, item.weight_g, *amounts, source, portion_fiber),
+            f"""INSERT INTO meal_log_items(id,meal_log_id,food_id,item_name,cooking_method,weight_g,
+               calories,carbs_g,protein_g,fat_g,data_source_label,fiber_g,{micro_cols})
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,{micro_qs})""",
+            (uid(), mid, food_id, name, item.cooking_method, item.weight_g, *amounts, source, portion_fiber, *micro_vals),
         )
         total += amounts[0]
     c.run(
@@ -821,15 +833,18 @@ def copy_yesterday_meal(body: CopyYesterdayMeal, lang: str = lang_dep, user=user
                    VALUES(?,?,?,?,'duplicate','confirmed',?)""",
                 (new_mid, user, target_str, body.meal_type, total),
             )
+            micro_cols = ",".join(MICRO_FIELDS)
+            micro_qs = ",".join("?" for _ in MICRO_FIELDS)
             for i in items:
                 c.run(
-                    """INSERT INTO meal_log_items(id,meal_log_id,food_id,item_name,cooking_method,weight_g,
-                       calories,carbs_g,protein_g,fat_g,data_source_label,fiber_g)
-                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    f"""INSERT INTO meal_log_items(id,meal_log_id,food_id,item_name,cooking_method,weight_g,
+                       calories,carbs_g,protein_g,fat_g,data_source_label,fiber_g,{micro_cols})
+                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,{micro_qs})""",
                     (
                         uid(), new_mid, i["food_id"], i["item_name"], i["cooking_method"],
                         i["weight_g"], i["calories"], i["carbs_g"], i["protein_g"],
                         i["fat_g"], i["data_source_label"], i["fiber_g"],
+                        *(i.get(k) for k in MICRO_FIELDS),
                     ),
                 )
             created.append(meal_view(c, new_mid, user, lang))
@@ -855,11 +870,13 @@ def duplicate_meal(mid: str, body: DuplicateMeal, lang: str = lang_dep, user=use
                VALUES(?,?,?,?,'duplicate','confirmed',?)""",
             (new_mid, user, target_day, mtype, total),
         )
+        micro_cols = ",".join(MICRO_FIELDS)
+        micro_qs = ",".join("?" for _ in MICRO_FIELDS)
         for i in items:
             c.run(
-                """INSERT INTO meal_log_items(id,meal_log_id,food_id,item_name,cooking_method,weight_g,
-                   calories,carbs_g,protein_g,fat_g,data_source_label,fiber_g)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                f"""INSERT INTO meal_log_items(id,meal_log_id,food_id,item_name,cooking_method,weight_g,
+                   calories,carbs_g,protein_g,fat_g,data_source_label,fiber_g,{micro_cols})
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,{micro_qs})""",
                 (
                     uid(),
                     new_mid,
@@ -873,6 +890,7 @@ def duplicate_meal(mid: str, body: DuplicateMeal, lang: str = lang_dep, user=use
                     i["fat_g"],
                     i["data_source_label"],
                     i["fiber_g"],
+                    *(i.get(k) for k in MICRO_FIELDS),
                 ),
             )
         return meal_view(c, new_mid, user, lang)
@@ -1127,9 +1145,11 @@ def _finalize_global_food(c, item, off_match):
             return existing
         norm_key = catalog.canonical_key(item.item_name) or catalog.normalize_food_name(item.item_name) or item.item_name.lower().strip()
         fid = str(uuid5(NAMESPACE_URL, json.dumps(["global-off", norm_key])))
+        micro_cols = ",".join(MICRO_FIELDS)
+        micro_qs = ",".join("?" for _ in MICRO_FIELDS)
         c.run(
-            """INSERT INTO foods(id,name,source,source_ref,created_by_user_id,calories,carbs_g,protein_g,fat_g,fiber_g)
-               VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING""",
+            f"""INSERT INTO foods(id,name,source,source_ref,created_by_user_id,calories,carbs_g,protein_g,fat_g,fiber_g,{micro_cols})
+               VALUES(?,?,?,?,?,?,?,?,?,?,{micro_qs}) ON CONFLICT(id) DO NOTHING""",
             (
                 fid,
                 item.item_name.strip(),
@@ -1137,6 +1157,7 @@ def _finalize_global_food(c, item, off_match):
                 off_match.get("source_ref") or "OFF Global",
                 None,
                 nut["calories"], nut["carbs_g"], nut["protein_g"], nut["fat_g"], nut["fiber_g"],
+                *(off_match.get(k) for k in MICRO_FIELDS),
             ),
         )
         return c.one("SELECT * FROM foods WHERE id=?", (fid,))
@@ -1146,9 +1167,11 @@ def _finalize_global_food(c, item, off_match):
         return existing
     norm_key = catalog.canonical_key(item.item_name) or catalog.normalize_food_name(item.item_name) or item.item_name.lower().strip()
     fid = str(uuid5(NAMESPACE_URL, json.dumps(["global-scan", norm_key])))
+    micro_cols = ",".join(MICRO_FIELDS)
+    micro_qs = ",".join("?" for _ in MICRO_FIELDS)
     c.run(
-        """INSERT INTO foods(id,name,source,source_ref,created_by_user_id,calories,carbs_g,protein_g,fat_g,fiber_g)
-           VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING""",
+        f"""INSERT INTO foods(id,name,source,source_ref,created_by_user_id,calories,carbs_g,protein_g,fat_g,fiber_g,{micro_cols})
+           VALUES(?,?,?,?,?,?,?,?,?,?,{micro_qs}) ON CONFLICT(id) DO NOTHING""",
         (
             fid,
             item.item_name.strip(),
@@ -1156,6 +1179,7 @@ def _finalize_global_food(c, item, off_match):
             item.cooking_method.strip().lower() or "Katalog scan",
             None,
             est.calories, est.carbs_g, est.protein_g, est.fat_g, est.fiber_g,
+            *(getattr(est, k, None) for k in MICRO_FIELDS),
         ),
     )
     return c.one("SELECT * FROM foods WHERE id=?", (fid,))
@@ -1319,6 +1343,7 @@ def daily(day: date | None = Query(None, alias="date"), lang: str = lang_dep, us
         all_meals = [meal_view(c, r["id"], user, lang) for r in rows]
         meals = [r for r in all_meals if r["status"] == "confirmed"]
         totals = {k: round(sum(i[k] for m in meals for i in m["items"]), 2) for k in NUTRIENTS}
+        totals.update(sum_daily_micronutrients(meals))
         goals = {"calories": target["energy"]["target_calories"], **target["macronutrients"]} if target else {}
         week = c.all(
             """SELECT logged_date,SUM(total_calories) AS calories FROM meal_logs
@@ -1413,6 +1438,7 @@ def dashboard_bundle(day: date | None = Query(None, alias="date"), lang: str = l
         all_meals = [meal_view(c, r["id"], user, lang) for r in meal_rows]
         confirmed = [r for r in all_meals if r["status"] == "confirmed"]
         totals = {k: round(sum(i[k] for m in confirmed for i in m["items"]), 2) for k in NUTRIENTS}
+        totals.update(sum_daily_micronutrients(confirmed))
         goals = {"calories": target["energy"]["target_calories"], **target["macronutrients"]} if target else {}
         week = c.all(
             """SELECT logged_date,SUM(total_calories) AS calories FROM meal_logs
