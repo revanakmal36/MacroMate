@@ -141,7 +141,7 @@ export async function checkStrideLabBridge(apiFn, noticeFn, words){
  if (!qs) return null;
  const params = new URLSearchParams(qs);
  const raw = params.get('stridelab');
- if (!raw) return null;
+ if (!raw || raw.length > 32768) return null;
  try {
   let decoded = '';
   try {

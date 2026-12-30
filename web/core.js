@@ -68,7 +68,7 @@ export function cacheDel(suffix){
 export function setSession(v){
  try{
   if(v){localStorage.setItem('macromate-session',JSON.stringify(v));sessionStorage.removeItem('rasa-session');}
-  else{localStorage.removeItem('macromate-session');sessionStorage.removeItem('rasa-session');cacheClearAll();}
+  else{localStorage.removeItem('macromate-session');sessionStorage.removeItem('rasa-session');for(const k of ['macromate-activities-v1','macromate-wearable-v1','macromate-water-logs-v1','macromate-health-linked-v1','macromate-health-last-sync-v1','macromate-act-migrated-v54'])localStorage.removeItem(k);cacheClearAll();}
  }catch{}
 }
 let renewing;

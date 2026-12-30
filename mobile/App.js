@@ -322,6 +322,7 @@ function Journal() {
             allowFileAccess: false,
             allowFileAccessFromFileURLs: false,
             allowUniversalAccessFromFileURLs: false,
+            mixedContentMode: 'never',
             allowsInlineMediaPlayback: true,
             allowsAirPlayForMediaPlayback: false,
             automaticallyAdjustContentInsets: false,

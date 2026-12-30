@@ -44,7 +44,14 @@ async def lifespan(app):
         close_pool()
 
 
-app = FastAPI(title="MacroMate • API jurnal gizi", version="3.6.0", lifespan=lifespan)
+app = FastAPI(
+    title="VibeFuel • API jurnal gizi",
+    version="5.7.1",
+    lifespan=lifespan,
+    docs_url=None if HOSTED else "/docs",
+    redoc_url=None if HOSTED else "/redoc",
+    openapi_url=None if HOSTED else "/openapi.json",
+)
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
 
@@ -55,6 +62,9 @@ async def security_headers(request: Request, call_next):
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("Permissions-Policy", "camera=(self), microphone=(self), geolocation=()")
+    response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    response.headers.setdefault("X-Permitted-Cross-Domain-Policies", "none")
+    response.headers.setdefault("Content-Security-Policy", "default-src 'self'; script-src 'self' 'sha256-2KZU1FUF4CU8GuFsBZyx9xAwKU2OESuoApMACBPoc18='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://images.unsplash.com; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
     if HOSTED:
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     path = request.url.path

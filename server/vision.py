@@ -355,9 +355,15 @@ def _normalize_vision_payload(raw: str) -> dict:
     return {"items": normalized}
 
 
+Image.MAX_IMAGE_PIXELS = 25_000_000
+
 def clean_image(raw):
+    if not raw or len(raw) > 12_000_000:
+        raise HTTPException(413, "Ukuran foto maksimal 12 MB.")
     try:
         with Image.open(io.BytesIO(raw)) as image:
+            if (image.format or "").upper() not in {"JPEG", "PNG", "WEBP", "GIF", "MPO", "BMP"}:
+                raise HTTPException(422, "Format gambar tidak didukung. Gunakan foto JPEG, PNG, atau WebP.")
             img = ImageOps.exif_transpose(image).convert("RGB")
             if max(img.size) > 1024:
                 img.thumbnail((1024, 1024), Image.Resampling.LANCZOS)

@@ -545,7 +545,30 @@ def _user_weight_kg(c, user_id: str) -> float:
     return float(row["weight_kg"]) if row and row.get("weight_kg") else 68.0
 
 
+
+_FORBIDDEN_MAGIC = (b"MZ", b"\x7fELF", b"PK\x03\x04", b"%PDF", b"\xca\xfe\xba\xbe", b"#!")
+_UNSAFE_XML_RE = re.compile(rb"<!\s*(?:doctype|entity|element|attlist)|<\s*script\b", re.IGNORECASE)
+
+
+def _assert_safe_upload(raw: bytes, kind: str) -> None:
+    """Reject executables, archives, null-byte polyglots, XXE, XML bombs, and embedded scripts."""
+    if not raw or b"\x00" in raw:
+        raise HTTPException(422, "File ditolak karena mengandung konten biner tidak valid.")
+    head = raw.lstrip()[:16]
+    if any(head.startswith(sig) for sig in _FORBIDDEN_MAGIC):
+        raise HTTPException(422, "Format file tidak diizinkan demi keamanan.")
+    if kind == "xml":
+        if len(raw) > 5_000_000:
+            raise HTTPException(413, "Ukuran file GPX/TCX maksimal 5 MB.")
+        if _UNSAFE_XML_RE.search(raw):
+            raise HTTPException(422, "File XML ditolak karena mengandung deklarasi DOCTYPE/ENTITY atau skrip tidak aman.")
+    elif kind == "json":
+        if len(raw) > 2_000_000:
+            raise HTTPException(413, "Ukuran file JSON maksimal 2 MB.")
+
+
 def parse_gpx_bytes(raw: bytes, fallback_date: str, weight_kg: float = 68.0) -> dict:
+    _assert_safe_upload(raw, "xml")
     try:
         root_el = ET.fromstring(raw)
     except ET.ParseError:
@@ -662,6 +685,7 @@ def parse_gpx_bytes(raw: bytes, fallback_date: str, weight_kg: float = 68.0) -> 
 
 
 def parse_tcx_bytes(raw: bytes, fallback_date: str, weight_kg: float = 68.0) -> dict:
+    _assert_safe_upload(raw, "xml")
     try:
         root_el = ET.fromstring(raw)
     except ET.ParseError:
@@ -773,6 +797,7 @@ async def import_activity_file(
     fallback = _normalize_date(logged_date, str(today()))
 
     if fname.endswith(".json") or raw.lstrip().startswith((b"{", b"[")):
+        _assert_safe_upload(raw, "json")
         try:
             parsed = json.loads(raw.decode("utf-8-sig"))
         except Exception:
