@@ -1,6 +1,6 @@
-import {microDisclosureHtml,bindMicroDisclosure,hydrationOpsiCHtml,journalActivitySummaryHtml,olahragaActivityHtml,bindOlahragaActivity,getDayBurn,getIncludeBurn,setIncludeBurn,pushWaterLog,popWaterLog} from './activity.js?v=v5-3-0';
-import './tanya-gizi.js?v=v5-3-0';
-import {tr,words,lang,locale,isRtl,setLanguage} from './language.js?v=v5-3-0';
+import {microDisclosureHtml,bindMicroDisclosure,hydrationOpsiCHtml,journalActivitySummaryHtml,olahragaActivityHtml,bindOlahragaActivity,getDayBurn,getIncludeBurn,setIncludeBurn,pushWaterLog,popWaterLog,hydrateActivityFromBundle,migrateLocalActivitiesOnce} from './activity.js?v=v5-4-0';
+import './tanya-gizi.js?v=v5-4-0';
+import {tr,words,lang,locale,isRtl,setLanguage} from './language.js?v=v5-4-0';
 import {$,esc,fmt,nutrientText,today,defaultMealType,meals,sources,field,select,session,setSession,api,modal,close,notice,submit,dateText,cacheGet,cacheSet,cacheClearAll} from './core.js?v=v4-3';
 import {openLog,reviewDraft,setScanProvider,prefetchCatalog,setRecentFoods} from './log.js?v=v4-3';
 import {plannerScreen} from './planner.js?v=v4-3';
@@ -44,7 +44,7 @@ window.vibeFuelCloseDialog=()=>{const open=[...document.querySelectorAll('dialog
 function bundleKey(d=day,l=lang){return `bundle:${d}:${l}`}
 function saveBundleCache(b,d=day,l=lang){
  if(!b)return;
- curBundle=b;
+ curBundle=b;if(b?.activity)hydrateActivityFromBundle(day,b.activity);migrateLocalActivitiesOnce(api);
  cacheSet(bundleKey(d,l),b);
  if(b.profile)cacheSet('profile',b.profile);
 }
@@ -205,7 +205,7 @@ function workoutScreen(){
  </div><p class="fine">${words('Pilih tujuan olahraga di atas untuk melihat program latihan, daftar gerakan, tutorial langkah demi langkah, serta tautan panduan Google dan YouTube.','Pick a workout goal above to get tailored sessions, exercise lists, step-by-step tutorials, plus Google and YouTube links.')}</p></form>
  <div id="workout-result"></div></article>`;
 
- bindOlahragaActivity(root,day,words);
+ bindOlahragaActivity(root,day,words,api,notice);
  async function loadWorkouts(goal,q){
   const box=$('#workout-result');
   box.innerHTML=`<p class="sub">${words('Menyusun rekomendasi olahraga…','Loading workout recommendations…')}</p>`;
@@ -413,7 +413,8 @@ function dash(data, water, weekly, weight, extra={}){
  const entries=k=>data.meals.filter(m=>m.meal_type===k);
  const lastWaterId=water?.entries?.[0]?.id||'';
  const curW=weight?.current_weight_kg, tgtW=weight?.target_weight_kg, diffW=weight?.delta_to_target_kg;
- const _vfBurn=getIncludeBurn()?getDayBurn(day):0;
+ const _vfAct=extra.activity||curBundle?.activity;if(_vfAct)hydrateActivityFromBundle(day,_vfAct);
+ const _vfBurn=getIncludeBurn()?getDayBurn(day,_vfAct):0;
  const _vfGoal=goal!=null?goal+_vfBurn:null;
  const rem=_vfGoal!=null?Math.abs(_vfGoal-cal):0;
  const over=_vfGoal!=null&&cal>_vfGoal;
@@ -428,7 +429,7 @@ function dash(data, water, weekly, weight, extra={}){
     <div class="hero-sub-row">
      <div class="mini-stat"><span>${words('Dikonsumsi','Eaten')}</span><strong class="num">${fmt(cal)} ${tr("kkal")}</strong></div>
      <div class="mini-stat"><span>${words('Target harian','Daily goal')}</span><strong class="num">${goal!=null?fmt(goal)+' '+tr("kkal"):'—'}</strong></div>
-     <div class="mini-stat"><span style="color:var(--burn,#ea580c)">${words('Aktivitas tercatat','Logged activity')}</span><strong class="num" style="color:var(--burn,#ea580c)">${fmt(getDayBurn(day))} ${tr("kkal")}</strong></div>
+     <div class="mini-stat"><span style="color:var(--burn,#ea580c)">${words('Aktivitas tercatat','Logged activity')}</span><strong class="num" style="color:var(--burn,#ea580c)">${fmt(getDayBurn(day,_vfAct))} ${tr("kkal")}</strong></div>
     </div>
    </div>
    <div class="ring-wrap" aria-label="${pc}%">
@@ -459,7 +460,7 @@ function dash(data, water, weekly, weight, extra={}){
   </div>
   <div class="vf-bento-r2">
    ${hydrationOpsiCHtml(day,water,lastWaterId,words,IC.plus)}
-   ${journalActivitySummaryHtml(day,words)}
+   ${journalActivitySummaryHtml(day,words,_vfAct)}
    <section class="card fasting-card" id="fasting-card"></section>
   </div>
   <div class="vf-bento-r3">
@@ -640,7 +641,7 @@ async function render(){
  $('#pickday')?._flatpickr?.destroy();
  const id=++serial;
  if(!session()){authScreen();return}
- let page=location.hash.slice(1)||'hari';if(!routes[page])page='hari';
+ let page=(location.hash.slice(1)||'hari').split('?')[0];if(!routes[page])page='hari';
 
  // Fast path for main dashboard: Stale-While-Revalidate + single /dashboard/bundle call
  if(page==='hari'){

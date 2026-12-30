@@ -2076,3 +2076,9 @@ select{
   .vf-hw-name{grid-column:1 / -1}
   .vf-hw-add-row .ghost{grid-column:1 / -1}
 }
+
+/* VibeFuel v5.4 — StrideLab Bridge Bar & Import Drawer */
+.vf-bridge-bar{gap:12px;flex-wrap:wrap}
+.vf-bridge-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex-shrink:0}
+.vf-sl-drawer{margin-bottom:14px;border:1px solid var(--brand);background:var(--surface)}
+.vf-sl-textarea{width:100%;min-height:92px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.78rem;line-height:1.45;resize:vertical}

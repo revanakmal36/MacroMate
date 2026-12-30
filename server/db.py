@@ -132,6 +132,54 @@ def db(write=False):
 
 _MICROS_MIGRATED = False
 _V53_MIGRATED = False
+_V54_MIGRATED = False
+
+
+def _ensure_v54_schema(c):
+    global _V54_MIGRATED
+    if _V54_MIGRATED:
+        return
+    c.run(
+        """CREATE TABLE IF NOT EXISTS activity_logs(
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            logged_date TEXT NOT NULL,
+            source TEXT NOT NULL DEFAULT 'manual',
+            external_id TEXT,
+            activity_type TEXT NOT NULL,
+            duration_min REAL NOT NULL DEFAULT 0,
+            intensity_label TEXT NOT NULL DEFAULT 'Sedang',
+            distance_km REAL,
+            active_kcal REAL NOT NULL DEFAULT 0,
+            avg_pace TEXT,
+            avg_hr REAL,
+            cadence_avg REAL,
+            added_weight_kg REAL DEFAULT 0,
+            notes TEXT NOT NULL DEFAULT '',
+            exercises_json TEXT NOT NULL DEFAULT '[]',
+            stridelab_score REAL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )"""
+    )
+    c.run("CREATE INDEX IF NOT EXISTS idx_activity_user_date ON activity_logs(user_id, logged_date)")
+    c.run(
+        """CREATE TABLE IF NOT EXISTS daily_wearable_metrics(
+            user_id TEXT NOT NULL,
+            logged_date TEXT NOT NULL,
+            steps INTEGER,
+            steps_source TEXT,
+            recovery_pct REAL,
+            strain REAL,
+            hrv_ms REAL,
+            sleep_pct REAL,
+            sleep_hours REAL,
+            resting_hr REAL,
+            source TEXT NOT NULL DEFAULT 'stridelab',
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY(user_id, logged_date)
+        )"""
+    )
+    _V54_MIGRATED = True
 
 _V53_COOKED_FOODS = (
     # id, name, source, source_ref, kcal, carbs, prot, fat, fiber, sugar, sodium, mg, k, ca, fe, vitd, vitc, vitb12
@@ -200,11 +248,12 @@ def init():
     # Fast path on Vercel serverless: skip heavy seeding/dedupe if Neon DB is already initialized.
     if IS_VERCEL and PG:
         try:
-            with db(not (_MICROS_MIGRATED and _V53_MIGRATED)) as c:
+            with db(not (_MICROS_MIGRATED and _V53_MIGRATED and _V54_MIGRATED)) as c:
                 row = c.one("SELECT COUNT(*) AS n FROM foods")
                 if row and int(row["n"]) >= 100:
                     _ensure_micro_columns(c)
                     _ensure_v53_schema(c)
+                    _ensure_v54_schema(c)
                     return
         except Exception:
             pass
@@ -231,6 +280,7 @@ def init():
                 c.run(f"ALTER TABLE {table} ADD COLUMN fiber_g REAL CHECK({constraint})")
         _ensure_micro_columns(c)
         _ensure_v53_schema(c)
+        _ensure_v54_schema(c)
 
         # Optional PostgreSQL trigram index for faster typo-tolerant food search.
         if PG:

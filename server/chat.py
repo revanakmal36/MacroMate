@@ -14,6 +14,7 @@ from .db import db
 from .models import Biometrics
 from .nutrition import NUTRIENTS, calculate, today
 from .micronutrients import sum_daily_micronutrients
+from .activities import get_day_activity_summary
 
 router = APIRouter()
 logger = logging.getLogger("uvicorn.error")
@@ -172,6 +173,7 @@ def _daily_context(user_id: str) -> dict | None:
             (user_id, day),
         )
         cat_count = c.one("SELECT COUNT(*) AS n FROM foods")
+        act_summary = get_day_activity_summary(c, user_id, day)
     consumed = {k: round(sum(float(i.get(k) or 0.0) for i in items), 1) for k in NUTRIENTS}
     micros = sum_daily_micronutrients([{"status": "confirmed", "items": items}])
     consumed.update(micros)
@@ -194,6 +196,12 @@ def _daily_context(user_id: str) -> dict | None:
         "water_ml": int(water["ml"]) if water else 0,
         "water_target_ml": water_target_ml,
         "catalog_foods_count": int(cat_count["n"]) if cat_count else 0,
+        "activity_today": {
+            "sessions": act_summary["sessions"],
+            "total_kcal": act_summary["total_kcal"],
+            "items": [f"{a['type']} {a['dur']}m ({a['kcal']} kkal, {a['source']})" for a in act_summary["items"][:8]],
+        } if act_summary["sessions"] else None,
+        "wearable_today": act_summary.get("wearable"),
     }
 
 
@@ -550,7 +558,7 @@ Return ONLY valid JSON: {"text": "your helpful conversational reply without mark
         "Detected user message language: " + ("English" if reply_lang == "en" else "Indonesian"),
     ]
     if ctx:
-        if body.activity_summary and isinstance(body.activity_summary, dict):
+        if not ctx.get("activity_today") and body.activity_summary and isinstance(body.activity_summary, dict):
             ctx["activity_today"] = body.activity_summary
         sys_parts.append("user_journal_summary: " + json.dumps(ctx))
     if menu_items:

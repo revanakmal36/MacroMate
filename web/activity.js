@@ -1,9 +1,11 @@
-// VibeFuel v5.2 — Additive Activity, Weighted Load, Home Workout Builder & Water Log Helpers
-// Local persistence only until wearable/backend sync (Health Connect, Strava, WHOOP) is connected.
+// VibeFuel v5.4 — Cloud-Synced Activity Logs (Neon PG), Wearable Readouts, StrideLab Bridge & Hydration Opsi C
 
 const ACT_KEY = 'macromate-activities-v1';
+const WEAR_KEY = 'macromate-wearable-v1';
 const INC_KEY = 'macromate-include-burn-v1';
 const WATER_LOG_KEY = 'macromate-water-logs-v1';
+const MIGRATED_KEY = 'macromate-act-migrated-v54';
+const STRIDELAB_URL = 'https://strava-opal.vercel.app/';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = n => Math.round(Number(n) || 0).toLocaleString('id-ID');
@@ -18,10 +20,29 @@ export function getDayActivities(day){
 }
 export function saveDayActivities(day, list){
  const all = loadAllActivities();
- all[day] = list;
+ all[day] = Array.isArray(list) ? list : [];
  try { localStorage.setItem(ACT_KEY, JSON.stringify(all)); } catch {}
 }
-export function getDayBurn(day){
+export function getDayWearable(day){
+ try {
+  const all = JSON.parse(localStorage.getItem(WEAR_KEY) || '{}') || {};
+  return all[day] || null;
+ } catch { return null; }
+}
+export function saveDayWearable(day, wearable){
+ try {
+  const all = JSON.parse(localStorage.getItem(WEAR_KEY) || '{}') || {};
+  all[day] = wearable || null;
+  localStorage.setItem(WEAR_KEY, JSON.stringify(all));
+ } catch {}
+}
+export function hydrateActivityFromBundle(day, bundleAct){
+ if (!bundleAct || typeof bundleAct !== 'object') return;
+ if (Array.isArray(bundleAct.items)) saveDayActivities(day, bundleAct.items);
+ if ('wearable' in bundleAct) saveDayWearable(day, bundleAct.wearable || null);
+}
+export function getDayBurn(day, bundleAct){
+ if (bundleAct && typeof bundleAct.total_kcal === 'number') return Math.round(bundleAct.total_kcal);
  return getDayActivities(day).reduce((sum, a) => sum + (Number(a.kcal) || 0), 0);
 }
 export function getIncludeBurn(){
@@ -29,6 +50,53 @@ export function getIncludeBurn(){
 }
 export function setIncludeBurn(val){
  try { localStorage.setItem(INC_KEY, val ? '1' : '0'); } catch {}
+}
+
+// One-time background migration of legacy localStorage activities to Neon PostgreSQL
+export async function migrateLocalActivitiesOnce(apiFn){
+ try {
+  if (localStorage.getItem(MIGRATED_KEY) === '1') return;
+  const all = loadAllActivities();
+  const hasAny = Object.values(all).some(arr => Array.isArray(arr) && arr.length > 0);
+  if (!hasAny) {
+   localStorage.setItem(MIGRATED_KEY, '1');
+   return;
+  }
+  await apiFn('/activities/sync-local', 'POST', {days: all});
+  localStorage.setItem(MIGRATED_KEY, '1');
+ } catch {}
+}
+
+// Decode StrideLab URL Bridge payload (#olahraga?stridelab=...) and import to Neon PostgreSQL
+export async function checkStrideLabBridge(apiFn, noticeFn, words){
+ const hash = location.hash || '';
+ const qIdx = hash.indexOf('?');
+ const qs = qIdx >= 0 ? hash.slice(qIdx + 1) : (location.search ? location.search.slice(1) : '');
+ if (!qs) return null;
+ const params = new URLSearchParams(qs);
+ const raw = params.get('stridelab');
+ if (!raw) return null;
+ try {
+  let decoded = '';
+  try {
+   const b64 = raw.replace(/-/g, '+').replace(/_/g, '/');
+   const bin = atob(b64);
+   const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+   decoded = new TextDecoder().decode(bytes);
+  } catch {
+   decoded = decodeURIComponent(raw);
+  }
+  const parsed = JSON.parse(decoded);
+  const res = await apiFn('/activities/import-stridelab', 'POST', {payload: parsed});
+  if (res?.date) hydrateActivityFromBundle(res.date, res);
+  if (qIdx >= 0) history.replaceState(null, '', location.pathname + hash.slice(0, qIdx));
+  else history.replaceState(null, '', location.pathname + '#olahraga');
+  noticeFn?.(words('Sesi StrideLab berhasil disinkronkan ke VibeFuel.', 'StrideLab session synced to VibeFuel.'));
+  return res;
+ } catch (e) {
+  noticeFn?.(e?.message || words('Gagal membaca data dari tautan StrideLab.', 'Could not read StrideLab bridge data.'));
+  return null;
+ }
 }
 
 // Local timestamps for Opsi C hydration card (synced visually alongside backend /water calls)
@@ -55,6 +123,28 @@ export function popWaterLog(day){
  if (list.length) list.shift();
  all[day] = list;
  try { localStorage.setItem(WATER_LOG_KEY, JSON.stringify(all)); } catch {}
+}
+
+function sourceLabel(src, words){
+ const s = String(src || 'manual').toLowerCase();
+ if (s === 'strava') return 'Strava';
+ if (s === 'whoop') return 'WHOOP';
+ if (s === 'smartwatch') return 'Smartwatch';
+ if (s === 'stridelab') return 'StrideLab';
+ if (s === 'health_connect') return 'Health Connect';
+ if (s === 'apple_health') return 'Apple Health';
+ return words('Manual', 'Manual');
+}
+
+function wearableReadout(wearable, words){
+ if (!wearable) return '';
+ const parts = [];
+ if (wearable.steps != null) parts.push(`${fmt(wearable.steps)} ${words('langkah', 'steps')}`);
+ if (wearable.recovery_pct != null) parts.push(`Recovery ${Math.round(wearable.recovery_pct)}%`);
+ if (wearable.strain != null) parts.push(`Strain ${Number(wearable.strain).toFixed(1).replace('.', ',')}`);
+ if (wearable.hrv_ms != null) parts.push(`HRV ${Math.round(wearable.hrv_ms)} ms`);
+ if (wearable.sleep_pct != null) parts.push(`${words('Tidur', 'Sleep')} ${Math.round(wearable.sleep_pct)}%`);
+ return parts.join(' · ');
 }
 
 // Micronutrient disclosure HTML (reads real fields from data.consumed, zero fake numbers)
@@ -112,7 +202,7 @@ export function microDisclosureHtml(consumed, words){
  </div>`;
 }
 
-// Mount Opsi C Hydration extra UI (segments + timestamps) + bind micro disclosure + activity toggle
+// Mount Opsi C Hydration extra UI (segments + timestamps)
 export function hydrationOpsiCHtml(day, water, lastWaterId, words, plusIcon){
  if (!water) return '';
  const target = Number(water.target_ml) || 2050;
@@ -156,9 +246,11 @@ export function hydrationOpsiCHtml(day, water, lastWaterId, words, plusIcon){
  </section>`;
 }
 
-export function journalActivitySummaryHtml(day, words){
- const list = getDayActivities(day);
- const burn = getDayBurn(day);
+export function journalActivitySummaryHtml(day, words, bundleAct){
+ const list = Array.isArray(bundleAct?.items) ? bundleAct.items : getDayActivities(day);
+ const burn = getDayBurn(day, bundleAct);
+ const wearable = bundleAct?.wearable ?? getDayWearable(day);
+ const wText = wearableReadout(wearable, words);
  const inc = getIncludeBurn();
  return `<section class="card vf-act-summary">
   <div>
@@ -169,9 +261,10 @@ export function journalActivitySummaryHtml(day, words){
     </div>
     <div class="vf-burn-num num">${fmt(burn)} <span>${words('kkal', 'kcal')}</span></div>
    </div>
-   <p class="fine" style="margin:0 0 10px">${list.length
-    ? words(`${list.length} sesi tercatat hari ini. Sensor langkah HP belum terhubung.`, `${list.length} session(s) logged today. Phone step sensor not connected.`)
-    : words('Belum ada aktivitas dicatat hari ini. Sensor langkah HP belum terhubung.', 'No activities logged today. Phone step sensor not connected.')}</p>
+   <p class="fine" style="margin:0 0 ${wText ? '6px' : '10px'}">${list.length
+    ? words(`${list.length} sesi tercatat (tersinkron ke akun).`, `${list.length} session(s) logged (cloud-synced).`)
+    : words('Belum ada aktivitas dicatat hari ini. Impor dari StrideLab atau catat manual.', 'No activities logged today. Import from StrideLab or log manually.')}</p>
+   ${wText ? `<p class="fine num" style="margin:0 0 10px;color:var(--brand);font-weight:600">${esc(wText)}</p>` : ''}
   </div>
   <div>
    <div class="vf-switch-row">
@@ -184,7 +277,7 @@ export function journalActivitySummaryHtml(day, words){
      <span class="vf-slider"></span>
     </label>
    </div>
-   <a href="#olahraga" class="ghost vf-act-cta">${words('Catat aktivitas & workout di Olahraga →', 'Log activity & workout in Workouts →')}</a>
+   <a href="#olahraga" class="ghost vf-act-cta">${words('Catat aktivitas & StrideLab di Olahraga →', 'Log activity & StrideLab in Workouts →')}</a>
   </div>
  </section>`;
 }
@@ -204,21 +297,49 @@ export function bindMicroDisclosure(root, words){
  };
 }
 
-// Mount full Activity + Weighted Load + Home Workout Builder inside Olahraga tab
+// Mount full Activity + StrideLab Bridge + Home Workout Builder inside Olahraga tab
 export function olahragaActivityHtml(day, words){
+ const wearable = getDayWearable(day);
+ const wText = wearableReadout(wearable, words);
  return `<div class="vf-olahraga-add">
-  <div class="vf-step-notice">
-   <div>
-    <strong>${words('Langkah harian: Belum terhubung', 'Daily steps: Not connected')}</strong>
-    <div class="fine">${words('Sinkronisasi otomatis ke Health Connect, Apple Health, Strava, dan WHOOP akan hadir di pembaruan berikutnya.', 'Automatic sync with Health Connect, Apple Health, Strava, and WHOOP will arrive in a future update.')}</div>
+  <div class="vf-step-notice vf-bridge-bar">
+   <div style="min-width:0">
+    <strong>${words('Sinkronisasi StrideLab & Perangkat', 'StrideLab & Device Sync')}</strong>
+    <div class="fine" id="vf-wearable-line">${wText
+     ? esc(wText)
+     : words('Impor sesi Strava, WHOOP, atau Smartwatch dari StrideLab langsung ke jurnal cloud VibeFuel.', 'Import Strava, WHOOP, or Smartwatch sessions from StrideLab straight into your VibeFuel cloud log.')}</div>
    </div>
-   <span class="fine num" style="font-weight:600">0 ${words('langkah', 'steps')}</span>
+   <div class="vf-bridge-actions">
+    <button type="button" class="btn" id="vf-sl-toggle" style="padding:8px 13px;font-size:.82rem">${words('Impor StrideLab', 'Import StrideLab')}</button>
+    <a class="ghost" href="${STRIDELAB_URL}" target="_blank" rel="noopener noreferrer" style="padding:8px 12px;font-size:.82rem;text-decoration:none">${words('Buka StrideLab ↗', 'Open StrideLab ↗')}</a>
+   </div>
   </div>
+  <section class="card vf-sl-drawer" id="vf-sl-drawer" hidden>
+   <div class="rowline" style="margin-bottom:8px">
+    <div>
+     <p class="card-kicker">StrideLab Bridge · Strava / WHOOP / Smartwatch</p>
+     <h3 style="margin:2px 0 0">${words('Tempel JSON dari StrideLab atau unggah file .json', 'Paste StrideLab JSON or upload .json file')}</h3>
+    </div>
+    <button type="button" class="ghost" id="vf-sl-close">${words('Tutup', 'Close')}</button>
+   </div>
+   <p class="fine" style="margin:0 0 8px">${words('Di StrideLab, klik “Salin Data JSON” lalu tempel di bawah ini. Kalori aktif, jarak, pace, kadens, serta WHOOP Recovery/Strain/HRV/Sleep otomatis masuk ke VibeFuel.', 'In StrideLab, click “Salin Data JSON” and paste below. Active burn, distance, pace, cadence, and WHOOP Recovery/Strain/HRV/Sleep sync automatically.')}</p>
+   <textarea id="vf-sl-json" rows="4" class="vf-sl-textarea" placeholder='{"source":"strava","name":"Outdoor Run","distance_km":5.2,"active_kcal":348,"moving_time":"40:46"}'></textarea>
+   <div class="rowline" style="margin-top:10px;flex-wrap:wrap;gap:8px">
+    <label class="ghost" style="cursor:pointer;padding:8px 12px;font-size:.82rem">
+     ${words('Pilih file .json', 'Choose .json file')}
+     <input type="file" id="vf-sl-file" accept=".json,application/json" hidden>
+    </label>
+    <div style="display:flex;align-items:center;gap:8px">
+     <span class="fine" id="vf-sl-status" role="status"></span>
+     <button type="button" class="btn" id="vf-sl-import">${words('Impor ke Riwayat', 'Import to Log')}</button>
+    </div>
+   </div>
+  </section>
   <div class="vf-olahraga-grid">
    <section class="card">
     <div class="section-head">
      <h2>${words('Catat aktivitas & workout', 'Log activity & workout')}</h2>
-     <span class="fine">${words('Manual', 'Manual')}</span>
+     <span class="fine">${words('Tersinkron cloud', 'Cloud synced')}</span>
     </div>
     <form id="vf-act-form" class="vf-form-grid">
      <label class="field">${words('Jenis aktivitas', 'Activity type')}
@@ -265,7 +386,7 @@ export function olahragaActivityHtml(day, words){
      </div>
      <div class="vf-full rowline" style="flex-wrap:wrap;gap:10px;margin-top:4px">
       <span class="fine">${words('Estimasi pembakaran:', 'Estimated burn:')} <strong class="num" id="vf-est-kcal" style="color:var(--burn,#ea580c)">240 ${words('kkal', 'kcal')}</strong></span>
-      <button type="submit" class="btn">${words('Simpan ke riwayat', 'Save session')}</button>
+      <button type="submit" class="btn" id="vf-act-submit">${words('Simpan ke riwayat', 'Save session')}</button>
      </div>
     </form>
    </section>
@@ -280,7 +401,7 @@ export function olahragaActivityHtml(day, words){
  </div>`;
 }
 
-export function bindOlahragaActivity(root, day, words){
+export function bindOlahragaActivity(root, day, words, apiFn, noticeFn){
  const form = root.querySelector('#vf-act-form');
  if (!form) return;
  const typeEl = root.querySelector('#vf-act-type');
@@ -294,6 +415,15 @@ export function bindOlahragaActivity(root, day, words){
  const estEl = root.querySelector('#vf-est-kcal');
  const histEl = root.querySelector('#vf-act-history');
  const countEl = root.querySelector('#vf-act-count');
+ const wearLine = root.querySelector('#vf-wearable-line');
+ const slToggle = root.querySelector('#vf-sl-toggle');
+ const slDrawer = root.querySelector('#vf-sl-drawer');
+ const slClose = root.querySelector('#vf-sl-close');
+ const slJson = root.querySelector('#vf-sl-json');
+ const slFile = root.querySelector('#vf-sl-file');
+ const slImport = root.querySelector('#vf-sl-import');
+ const slStatus = root.querySelector('#vf-sl-status');
+ const submitBtn = root.querySelector('#vf-act-submit');
  let draftMoves = [];
 
  const calcEst = () => {
@@ -308,6 +438,15 @@ export function bindOlahragaActivity(root, day, words){
  const updateEst = () => {
   estEl.textContent = `${fmt(calcEst())} ${words('kkal', 'kcal')}`;
   hwBox.hidden = !typeEl.value.startsWith('Home workout');
+ };
+ const renderWearable = () => {
+  if (!wearLine) return;
+  const txt = wearableReadout(getDayWearable(day), words);
+  if (txt) {
+   wearLine.textContent = txt;
+   wearLine.style.color = 'var(--brand)';
+   wearLine.style.fontWeight = '600';
+  }
  };
  const renderMoves = () => {
   hwCount.textContent = `${draftMoves.length} ${words('gerakan', 'moves')}`;
@@ -334,24 +473,76 @@ export function bindOlahragaActivity(root, day, words){
   histEl.innerHTML = list.map((a, idx) => `<div class="vf-act-item">
    <div class="rowline" style="align-items:flex-start;gap:10px">
     <div>
-     <div style="font-weight:700;font-size:.88rem">${esc(a.type)} <span class="vf-src-chip">Manual</span></div>
-     <div class="fine num">${a.dur} ${words('menit', 'min')} · ${esc(a.intensityLabel)}${a.load > 0 ? ` · +${a.load} kg` : ''}</div>
+     <div style="font-weight:700;font-size:.88rem">${esc(a.type)} <span class="vf-src-chip">${esc(sourceLabel(a.source, words))}</span></div>
+     <div class="fine num">${a.dur} ${words('menit', 'min')} · ${esc(a.intensityLabel || 'Sedang')}${a.distance_km ? ` · ${a.distance_km} km` : ''}${a.load > 0 ? ` · +${a.load} kg` : ''}</div>
     </div>
     <div style="display:flex;align-items:center;gap:8px">
      <strong class="num" style="color:var(--burn,#ea580c);white-space:nowrap">−${fmt(a.kcal)} ${words('kkal', 'kcal')}</strong>
-     <button type="button" class="vf-rm-btn" data-rm-act="${idx}" aria-label="${words('Hapus', 'Delete')}">&times;</button>
+     <button type="button" class="vf-rm-btn" data-rm-act="${idx}" data-act-id="${esc(a.id || '')}" aria-label="${words('Hapus', 'Delete')}">&times;</button>
     </div>
    </div>
    ${a.detail ? `<p class="fine" style="margin:5px 0 0">${esc(a.detail)}</p>` : ''}
    ${a.moves?.length ? `<div class="vf-act-moves">${a.moves.map(m => `<div><span>${esc(m.name)}</span><span class="num fine">${m.sets}×${esc(m.reps)}${m.weight > 0 ? ` (+${m.weight} kg)` : ''}</span></div>`).join('')}</div>` : ''}
   </div>`).join('');
-  histEl.querySelectorAll('[data-rm-act]').forEach(b => b.onclick = () => {
-   const next = getDayActivities(day);
-   next.splice(Number(b.dataset.rmAct), 1);
+  histEl.querySelectorAll('[data-rm-act]').forEach(b => b.onclick = async () => {
+   const actId = b.dataset.actId;
+   const idx = Number(b.dataset.rmAct);
+   const prev = getDayActivities(day);
+   const next = prev.filter((_, i) => i !== idx);
    saveDayActivities(day, next);
    renderHistory();
+   if (apiFn && actId) {
+    try {
+     const res = await apiFn(`/activities/${encodeURIComponent(actId)}?date=${encodeURIComponent(day)}`, 'DELETE');
+     if (res) { hydrateActivityFromBundle(day, res); renderHistory(); }
+    } catch (e) {
+     saveDayActivities(day, prev);
+     renderHistory();
+     noticeFn?.(e?.message || words('Gagal menghapus aktivitas.', 'Failed to delete activity.'));
+    }
+   }
   });
  };
+
+ // StrideLab Drawer interactions
+ if (slToggle && slDrawer) {
+  slToggle.onclick = () => {
+   slDrawer.hidden = !slDrawer.hidden;
+   if (!slDrawer.hidden) slJson?.focus();
+  };
+ }
+ if (slClose && slDrawer) slClose.onclick = () => { slDrawer.hidden = true; };
+ if (slFile && slJson) {
+  slFile.onchange = async () => {
+   const f = slFile.files?.[0];
+   if (!f) return;
+   slJson.value = await f.text();
+   slStatus.textContent = words(`File ${f.name} siap diimpor.`, `${f.name} ready to import.`);
+  };
+ }
+ if (slImport && slJson) {
+  slImport.onclick = async () => {
+   const txt = slJson.value.trim();
+   if (!txt) { slStatus.textContent = words('Tempel JSON dari StrideLab terlebih dahulu.', 'Paste StrideLab JSON first.'); return; }
+   slImport.disabled = true;
+   slStatus.textContent = words('Menyinkronkan ke cloud…', 'Syncing to cloud…');
+   try {
+    const res = await apiFn('/activities/import-stridelab', 'POST', {payload: txt, logged_date: day});
+    if (res?.date) hydrateActivityFromBundle(res.date, res);
+    hydrateActivityFromBundle(day, res?.date === day ? res : await apiFn(`/activities?date=${encodeURIComponent(day)}`));
+    slJson.value = '';
+    slStatus.textContent = '';
+    slDrawer.hidden = true;
+    renderWearable();
+    renderHistory();
+    noticeFn?.(words(`Berhasil mengimpor ${res.imported + res.updated} sesi dari StrideLab.`, `Imported ${res.imported + res.updated} session(s) from StrideLab.`));
+   } catch (e) {
+    slStatus.textContent = e?.message || words('Format JSON tidak valid.', 'Invalid JSON format.');
+   } finally {
+    slImport.disabled = false;
+   }
+  };
+ }
 
  [typeEl, durEl, intEl, loadEl].forEach(el => {
   el.addEventListener('input', updateEst);
@@ -370,7 +561,7 @@ export function bindOlahragaActivity(root, day, words){
   root.querySelector('#vf-hw-weight').value = '';
   renderMoves();
  };
- form.onsubmit = e => {
+ form.onsubmit = async e => {
   e.preventDefault();
   const [rawType] = typeEl.value.split('|');
   const dur = Math.max(5, parseInt(durEl.value, 10) || 30);
@@ -378,25 +569,56 @@ export function bindOlahragaActivity(root, day, words){
   const load = Math.max(0, parseFloat(loadEl.value) || 0);
   const detail = detailEl.value.trim();
   const kcal = calcEst();
-  const list = getDayActivities(day);
-  list.unshift({
-   type: rawType,
-   dur,
-   intensityLabel,
-   load,
-   detail,
-   kcal,
-   moves: rawType === 'Home workout' ? [...draftMoves] : [],
-  });
-  saveDayActivities(day, list);
-  draftMoves = [];
-  detailEl.value = '';
-  loadEl.value = '';
-  renderMoves();
-  renderHistory();
+  const moves = rawType === 'Home workout' ? [...draftMoves] : [];
+  if (submitBtn) submitBtn.disabled = true;
+  try {
+   if (apiFn) {
+    const res = await apiFn('/activities', 'POST', {
+     logged_date: day,
+     activity_type: rawType,
+     duration_min: dur,
+     intensity_label: intensityLabel,
+     added_weight_kg: load,
+     active_kcal: kcal,
+     notes: detail,
+     moves,
+     source: 'manual',
+    });
+    hydrateActivityFromBundle(day, res);
+   } else {
+    const list = getDayActivities(day);
+    list.unshift({type: rawType, dur, intensityLabel, load, detail, kcal, moves, source: 'manual'});
+    saveDayActivities(day, list);
+   }
+   draftMoves = [];
+   detailEl.value = '';
+   loadEl.value = '';
+   renderMoves();
+   renderHistory();
+   noticeFn?.(words('Aktivitas tersimpan & tersinkron ke akun.', 'Activity saved & synced to cloud.'));
+  } catch (err) {
+   noticeFn?.(err?.message || words('Gagal menyimpan aktivitas.', 'Failed to save activity.'));
+  } finally {
+   if (submitBtn) submitBtn.disabled = false;
+  }
  };
 
+ // Initial paint from cache + live cloud fetch + check URL bridge
  updateEst();
  renderMoves();
+ renderWearable();
  renderHistory();
+ if (apiFn) {
+  (async () => {
+   await migrateLocalActivitiesOnce(apiFn);
+   await checkStrideLabBridge(apiFn, noticeFn, words);
+   try {
+    const fresh = await apiFn(`/activities?date=${encodeURIComponent(day)}`);
+    if (!root.isConnected) return;
+    hydrateActivityFromBundle(day, fresh);
+    renderWearable();
+    renderHistory();
+   } catch {}
+  })();
+ }
 }

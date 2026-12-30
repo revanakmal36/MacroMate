@@ -71,6 +71,8 @@ api = APIRouter(prefix="/api/v1")
 api.include_router(auth.router)
 from .chat import router as chat_router
 api.include_router(chat_router)
+from .activities import router as activities_router, get_day_activity_summary
+api.include_router(activities_router)
 user_dep = Depends(auth.current)
 
 
@@ -1531,6 +1533,7 @@ def dashboard_bundle(day: date | None = Query(None, alias="date"), lang: str = l
         )
         target_ml = int(max(1500, min(3500, round(float(bio["weight_kg"]) * 35 / 50) * 50))) if bio else 2000
         consumed_ml = sum(int(e["amount_ml"]) for e in water_entries)
+        activity_payload = get_day_activity_summary(c, user, d_str)
         water_payload = {
             "date": d_str,
             "target_ml": target_ml,
@@ -1707,6 +1710,7 @@ def dashboard_bundle(day: date | None = Query(None, alias="date"), lang: str = l
         "yesterday_meals": yesterday_meals,
         "gamification": gamification,
         "insights": insights,
+        "activity": activity_payload,
     }
 
 

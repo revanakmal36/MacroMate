@@ -10,7 +10,7 @@ const el = (tag, text = '') => {
 
 const styles = el('link');
 styles.rel = 'stylesheet';
-styles.href = new URL('./nutrition-chat.css?v=v5-3-0', import.meta.url).href;
+styles.href = new URL('./nutrition-chat.css?v=v5-4-0', import.meta.url).href;
 document.head.append(styles);
 
 function bubble(role, author, text, sources = []) {
