@@ -54,7 +54,7 @@ module.exports = {
     ['expo-build-properties', {
       android: {
         minSdkVersion: 26,
-        compileSdkVersion: 35,
+        compileSdkVersion: 36,
         targetSdkVersion: 35,
         usesCleartextTraffic: local,
       },
