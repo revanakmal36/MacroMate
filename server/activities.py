@@ -824,3 +824,114 @@ async def import_activity_file(
             imported = 1
         summary = get_day_activity_summary(c, user, act["logged_date"])
     return {"imported": imported, "updated": updated, "format": act["source"].upper(), **summary}
+
+
+class HealthSyncWorkout(BaseModel):
+    external_id: str | None = Field(default=None, max_length=120)
+    activity_type: str = Field(min_length=1, max_length=100)
+    logged_date: date | None = None
+    duration_min: float = Field(gt=0, le=1440)
+    active_kcal: float = Field(default=0.0, ge=0, le=10000)
+    distance_km: float | None = Field(default=None, ge=0, le=500)
+    avg_hr: float | None = Field(default=None, ge=25, le=250)
+    notes: str = Field(default="", max_length=500)
+
+
+class HealthSyncPayload(BaseModel):
+    source: str = Field(default="health_connect", max_length=32)
+    logged_date: date | None = None
+    steps: int | None = Field(default=None, ge=0, le=250000)
+    active_kcal: float | None = Field(default=None, ge=0, le=20000)
+    sleep_hours: float | None = Field(default=None, ge=0, le=24)
+    sleep_pct: float | None = Field(default=None, ge=0, le=100)
+    resting_hr: float | None = Field(default=None, ge=25, le=180)
+    hrv_ms: float | None = Field(default=None, ge=5, le=300)
+    workouts: list[HealthSyncWorkout] = Field(default_factory=list, max_length=30)
+
+
+def _normalize_health_source(raw: str | None) -> str:
+    s = (raw or "").strip().lower()
+    if any(k in s for k in ("apple", "healthkit", "ios")):
+        return "apple_health"
+    return "health_connect"
+
+
+@router.post("/activities/sync-health")
+def sync_native_health(body: HealthSyncPayload, user=Depends(auth.current)):
+    """Free native health sync for Google Health Connect (Android) and Apple HealthKit (iOS)."""
+    source = _normalize_health_source(body.source)
+    d_str = str(body.logged_date or today())
+    synced = 0
+    updated = 0
+
+    with db(True) as c:
+        weight_kg = _user_weight_kg(c, user)
+        wearable_data = {
+            "steps": body.steps,
+            "steps_source": source if body.steps is not None else None,
+            "sleep_hours": None if body.sleep_hours is None else round(float(body.sleep_hours), 2),
+            "sleep_pct": None if body.sleep_pct is None else round(float(body.sleep_pct), 1),
+            "resting_hr": None if body.resting_hr is None else round(float(body.resting_hr), 1),
+            "hrv_ms": None if body.hrv_ms is None else round(float(body.hrv_ms), 1),
+        }
+        _upsert_wearable(c, user, d_str, wearable_data, source)
+
+        for w in body.workouts:
+            w_date = str(w.logged_date or d_str)
+            title = w.activity_type.strip()[:100]
+            sport_label, met = _sport_met(title)
+            dur_min = round(min(1440.0, max(1.0, float(w.duration_min))), 1)
+            kcal = round(float(w.active_kcal), 1)
+            if kcal <= 0:
+                kcal = round(max(1.0, met * weight_kg * (dur_min / 60.0)), 1)
+            dist_km = None if w.distance_km is None else round(float(w.distance_km), 2)
+            avg_hr = None if w.avg_hr is None else round(float(w.avg_hr), 1)
+            pace = _fmt_pace_km(dist_km, dur_min) if (dist_km and sport_label in ("Lari", "Jalan cepat", "Hiking")) else None
+
+            note_parts = []
+            if dist_km and dist_km > 0:
+                note_parts.append(f"{dist_km:.2f} km")
+            if pace:
+                note_parts.append(f"Pace {pace}")
+            if avg_hr:
+                note_parts.append(f"HR {round(avg_hr)} bpm")
+            if w.notes.strip():
+                note_parts.append(w.notes.strip()[:200])
+            notes = " · ".join(note_parts)[:500]
+
+            if w.external_id and w.external_id.strip():
+                ext_id = w.external_id.strip()[:100]
+            else:
+                sig = f"{source}|{w_date}|{title.lower()}|{dur_min}|{round(kcal)}|{dist_km or 0}"
+                ext_id = ("ah-" if source == "apple_health" else "hc-") + hashlib.sha1(sig.encode("utf-8")).hexdigest()[:16]
+
+            intensity = "Berat" if (avg_hr and avg_hr >= 158) or met >= 9.0 else ("Ringan" if met <= 4.5 else "Sedang")
+            dup = c.one(
+                "SELECT id FROM activity_logs WHERE user_id=? AND source=? AND external_id=?",
+                (user, source, ext_id),
+            )
+            if dup:
+                c.run(
+                    """UPDATE activity_logs SET
+                           logged_date=?, activity_type=?, duration_min=?, intensity_label=?,
+                           distance_km=?, active_kcal=?, avg_pace=?, avg_hr=?, notes=?
+                       WHERE id=?""",
+                    (w_date, title, dur_min, intensity, dist_km, kcal, pace, avg_hr, notes, dup["id"]),
+                )
+                updated += 1
+            else:
+                c.run(
+                    """INSERT INTO activity_logs(
+                           id, user_id, logged_date, source, external_id, activity_type, duration_min,
+                           intensity_label, distance_km, active_kcal, avg_pace, avg_hr, cadence_avg,
+                           added_weight_kg, notes, exercises_json, stridelab_score
+                       ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (
+                        uid(), user, w_date, source, ext_id, title, dur_min, intensity,
+                        dist_km, kcal, pace, avg_hr, None, 0.0, notes, "[]", None,
+                    ),
+                )
+                synced += 1
+
+        summary = get_day_activity_summary(c, user, d_str)
+    return {"ok": True, "source": source, "synced": synced, "updated": updated, **summary}

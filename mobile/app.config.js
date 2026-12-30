@@ -7,7 +7,7 @@ module.exports = {
   },
   name: 'VibeFuel',
   slug: 'rasa-jurnal',
-  version: '1.5.0',
+  version: '1.6.0',
   orientation: 'portrait',
   splash: {
     backgroundColor: '#0B0C0E',
@@ -15,23 +15,34 @@ module.exports = {
   },
   android: {
     package: 'id.jurnalrasa.mobile',
-    versionCode: 6,
+    versionCode: 7,
     permissions: [
       'android.permission.CAMERA',
       'android.permission.RECORD_AUDIO',
       'android.permission.MODIFY_AUDIO_SETTINGS',
+      'android.permission.health.READ_STEPS',
+      'android.permission.health.READ_ACTIVE_CALORIES_BURNED',
+      'android.permission.health.READ_EXERCISE',
+      'android.permission.health.READ_SLEEP',
+      'android.permission.health.READ_HEART_RATE',
+      'android.permission.health.READ_RESTING_HEART_RATE',
+      'android.permission.health.READ_HEART_RATE_VARIABILITY',
     ],
   },
   ios: {
     bundleIdentifier: 'id.jurnalrasa.mobile',
-    buildNumber: '6',
+    buildNumber: '7',
     supportsTablet: true,
+    entitlements: {
+      'com.apple.developer.healthkit': true,
+    },
     infoPlist: {
       NSLocalNetworkUsageDescription: 'Mengakses server jurnal di jaringan lokal Anda.',
       NSMicrophoneUsageDescription: 'Gunakan mikrofon untuk mencari bahan atau menu dengan suara.',
       NSSpeechRecognitionUsageDescription: 'Ubah ucapan Anda menjadi pencarian makanan dan menu.',
       NSCameraUsageDescription: 'Ambil foto makanan dan pindai barcode atau QR Code untuk jurnal gizi Anda.',
       NSPhotoLibraryUsageDescription: 'Pilih foto makanan dari galeri untuk dicatat di VibeFuel.',
+      NSHealthShareUsageDescription: 'VibeFuel membaca langkah harian, tidur, detak jantung, dan sesi olahraga dari Apple Health untuk menyinkronkan target kalori harian Anda.',
       ...(local ? {NSAppTransportSecurity: {NSAllowsLocalNetworking: true, NSAllowsArbitraryLoadsInWebContent: true}} : {}),
     },
   },
@@ -40,7 +51,15 @@ module.exports = {
       photosPermission: 'Pilih foto makanan untuk jurnal Anda.',
       cameraPermission: 'Ambil foto makanan untuk jurnal Anda.',
     }],
-    ['expo-build-properties', {android: {usesCleartextTraffic: local}}],
+    ['expo-build-properties', {
+      android: {
+        minSdkVersion: 26,
+        compileSdkVersion: 35,
+        targetSdkVersion: 35,
+        usesCleartextTraffic: local,
+      },
+    }],
+    'react-native-health-connect',
   ],
 };
 

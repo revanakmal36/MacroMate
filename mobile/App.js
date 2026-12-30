@@ -8,6 +8,7 @@ import * as Manipulator from 'expo-image-manipulator';
 
 import {useVoice} from './voice';
 import {requestReminderPermission, syncScheduledReminder} from './reminders';
+import {getHealthStatus, syncHealthData} from './health';
 
 const h = React.createElement;
 const configured = process.env.EXPO_PUBLIC_SERVER_URL || '';
@@ -47,7 +48,7 @@ const style = StyleSheet.create({
 
 function Journal() {
   const systemScheme = useColorScheme();
-  const web = useRef(null), inCamera = useRef(false), canBack = useRef(false);
+  const web = useRef(null), inCamera = useRef(false), inHealth = useRef(false), canBack = useRef(false);
   const backPending = useRef(0), backSequence = useRef(0), exitPrompt = useRef(false), backTimer = useRef(null);
   const lastResume = useRef(0);
   const splashOpacity = useRef(new Animated.Value(1)).current;
@@ -115,6 +116,10 @@ function Journal() {
     web.current?.injectJavaScript('window.dispatchEvent(new CustomEvent("rasa-camera",{detail:' + JSON.stringify(detail) + '}));true;');
   }
 
+  function emitHealth(eventName, detail) {
+    web.current?.injectJavaScript(`window.dispatchEvent(new CustomEvent(${JSON.stringify(eventName)},{detail:${JSON.stringify(detail)}}));true;`);
+  }
+
   async function message({nativeEvent}) {
     let msg;
     try {
@@ -138,6 +143,29 @@ function Journal() {
           message: msg.text,
         });
       } catch {}
+      return;
+    }
+    if (msg.action === 'health-status') {
+      const st = await getHealthStatus(msg.language || language);
+      emitHealth('vibefuel-health-status', {request: msg.request, ...st});
+      return;
+    }
+    if (msg.action === 'health-sync') {
+      if (inHealth.current) {
+        emitHealth('vibefuel-health-sync', {request: msg.request, ok: false, reason: 'busy', error: language !== 'id' ? 'Sync already in progress.' : 'Sinkronisasi sedang berjalan.'});
+        return;
+      }
+      inHealth.current = true;
+      try {
+        const res = await syncHealthData({
+          date: msg.date,
+          requestPermissions: msg.requestPermissions !== false,
+          language: msg.language || language,
+        });
+        emitHealth('vibefuel-health-sync', {request: msg.request, ...res});
+      } finally {
+        inHealth.current = false;
+      }
       return;
     }
     if (msg.action === 'calorie-milestone') {
@@ -196,12 +224,12 @@ function Journal() {
         publish({error: 'Izin kamera diperlukan untuk mengambil foto.'});
         return;
       }
-      const opts = {mediaTypes: ['images'], quality: 0.8};
+      const opts = {mediaTypes: ['images'], quality: 0.85};
       const result = camera ? await Picker.launchCameraAsync(opts) : await Picker.launchImageLibraryAsync(opts);
       if (result.canceled) return;
       const img = result.assets[0];
-      const actions = Math.max(img.width, img.height) > 640 ? [{resize: img.width >= img.height ? {width: 640} : {height: 640}}] : [];
-      const small = await Manipulator.manipulateAsync(img.uri, actions, {compress: 0.72, format: Manipulator.SaveFormat.JPEG, base64: true});
+      const actions = Math.max(img.width, img.height) > 1024 ? [{resize: img.width >= img.height ? {width: 1024} : {height: 1024}}] : [];
+      const small = await Manipulator.manipulateAsync(img.uri, actions, {compress: 0.80, format: Manipulator.SaveFormat.JPEG, base64: true});
       publish({base64: small.base64});
     } catch { publish({error: 'Foto gagal dibaca. Coba lagi atau pilih gambar lain.'}); }
     finally { inCamera.current = false; }
@@ -217,7 +245,8 @@ function Journal() {
       const healthSource = (u.origin === 'https://www.who.int' && (u.pathname === '/news-room/fact-sheets/detail/healthy-diet' || u.pathname.startsWith('/publications/'))) ||
         (u.origin === 'https://www.nhs.uk' && u.pathname === '/conditions/malnutrition/') ||
         (u.origin === 'https://pubmed.ncbi.nlm.nih.gov' && /^\/\d+\/$/.test(u.pathname));
-      if (recipeLink || healthSource || u.origin === 'https://doi.org') Linking.openURL(u.href).catch(() => {});
+      const companionApp = u.origin === 'https://strava-opal.vercel.app';
+      if (recipeLink || healthSource || companionApp || u.origin === 'https://doi.org') Linking.openURL(u.href).catch(() => {});
     } catch {}
     return false;
   }

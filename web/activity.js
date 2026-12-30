@@ -5,6 +5,72 @@ const WEAR_KEY = 'macromate-wearable-v1';
 const INC_KEY = 'macromate-include-burn-v1';
 const WATER_LOG_KEY = 'macromate-water-logs-v1';
 const MIGRATED_KEY = 'macromate-act-migrated-v54';
+const HEALTH_LINKED_KEY = 'macromate-health-linked-v1';
+const HEALTH_LAST_SYNC_KEY = 'macromate-health-last-sync-v1';
+let _healthReqSeq = 0;
+
+function callNativeHealth(action, payload = {}, timeoutMs = 15000){
+ return new Promise(resolve => {
+  if (!window.ReactNativeWebView) { resolve({ok: false, available: false, reason: 'web'}); return; }
+  const reqId = ++_healthReqSeq;
+  const evName = action === 'health-status' ? 'vibefuel-health-status' : 'vibefuel-health-sync';
+  let done = false;
+  const finish = (detail) => {
+   if (done) return;
+   done = true;
+   window.removeEventListener(evName, onEv);
+   clearTimeout(timer);
+   resolve(detail || {ok: false, reason: 'empty'});
+  };
+  const onEv = (e) => {
+   if (e?.detail?.request !== reqId) return;
+   finish(e.detail);
+  };
+  const timer = setTimeout(() => finish({ok: false, reason: 'timeout'}), timeoutMs);
+  window.addEventListener(evName, onEv);
+  try {
+   window.ReactNativeWebView.postMessage(JSON.stringify({action, request: reqId, ...payload}));
+  } catch {
+   finish({ok: false, reason: 'post_failed'});
+  }
+ });
+}
+
+export async function syncNativeHealth(apiFn, day, {requestPermissions = true, language = 'id'} = {}){
+ if (!window.ReactNativeWebView || !apiFn) return {ok: false, reason: 'web'};
+ const nativeRes = await callNativeHealth('health-sync', {date: day, requestPermissions, language}, requestPermissions ? 30000 : 12000);
+ if (!nativeRes?.ok) return nativeRes || {ok: false, reason: 'failed'};
+ const body = {
+  source: nativeRes.source || 'health_connect',
+  logged_date: nativeRes.logged_date || day,
+  steps: nativeRes.steps ?? null,
+  active_kcal: nativeRes.active_kcal ?? null,
+  sleep_hours: nativeRes.sleep_hours ?? null,
+  resting_hr: nativeRes.resting_hr ?? null,
+  hrv_ms: nativeRes.hrv_ms ?? null,
+  workouts: Array.isArray(nativeRes.workouts) ? nativeRes.workouts : [],
+ };
+ const res = await apiFn('/activities/sync-health', 'POST', body);
+ if (res?.date) hydrateActivityFromBundle(res.date, res);
+ try {
+  localStorage.setItem(HEALTH_LINKED_KEY, '1');
+  localStorage.setItem(HEALTH_LAST_SYNC_KEY, String(Date.now()));
+ } catch {}
+ return {ok: true, native: nativeRes, res};
+}
+
+export async function autoSyncNativeHealth(apiFn, day){
+ try {
+  if (!window.ReactNativeWebView || !apiFn) return false;
+  if (localStorage.getItem(HEALTH_LINKED_KEY) !== '1') return false;
+  const last = Number(localStorage.getItem(HEALTH_LAST_SYNC_KEY) || 0);
+  if (Date.now() - last < 10 * 60 * 1000) return false;
+  const out = await syncNativeHealth(apiFn, day, {requestPermissions: false});
+  return Boolean(out?.ok);
+ } catch {
+  return false;
+ }
+}
 const STRIDELAB_URL = 'https://strava-opal.vercel.app/';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -146,6 +212,8 @@ function wearableReadout(wearable, words){
  if (wearable.strain != null) parts.push(`Strain ${Number(wearable.strain).toFixed(1).replace('.', ',')}`);
  if (wearable.hrv_ms != null) parts.push(`HRV ${Math.round(wearable.hrv_ms)} ms`);
  if (wearable.sleep_pct != null) parts.push(`${words('Tidur', 'Sleep')} ${Math.round(wearable.sleep_pct)}%`);
+ else if (wearable.sleep_hours != null) parts.push(`${words('Tidur', 'Sleep')} ${Number(wearable.sleep_hours).toFixed(1).replace('.', ',')} ${words('jam', 'h')}`);
+ if (wearable.resting_hr != null) parts.push(`RHR ${Math.round(wearable.resting_hr)} bpm`);
  return parts.join(' · ');
 }
 
@@ -312,6 +380,7 @@ export function olahragaActivityHtml(day, words){
      : words('Impor sesi Strava, WHOOP, atau Smartwatch dari StrideLab langsung ke jurnal cloud VibeFuel.', 'Import Strava, WHOOP, or Smartwatch sessions from StrideLab straight into your VibeFuel cloud log.')}</div>
    </div>
    <div class="vf-bridge-actions">
+    <span id="vf-health-slot" style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap"></span>
     <span id="vf-strava-slot" style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap"></span>
     <button type="button" class="btn" id="vf-sl-toggle" style="padding:8px 13px;font-size:.82rem">${words('Impor GPX / TCX / JSON', 'Import GPX / TCX / JSON')}</button>
     <a class="ghost" href="${STRIDELAB_URL}" target="_blank" rel="noopener noreferrer" style="padding:8px 12px;font-size:.82rem;text-decoration:none">${words('Buka StrideLab ↗', 'Open StrideLab ↗')}</a>
@@ -635,6 +704,47 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn){
  renderMoves();
  renderWearable();
  renderHistory();
+ const healthSlot = root.querySelector('#vf-health-slot');
+ if (healthSlot && window.ReactNativeWebView && apiFn) {
+  (async () => {
+   const st = await callNativeHealth('health-status', {language: words('id', 'en')}, 4000);
+   if (!root.isConnected || !st || st.provider === 'none') return;
+   const label = st.label || (st.platform === 'ios' ? 'Apple Health' : 'Health Connect');
+   healthSlot.innerHTML = `<button type="button" class="btn" id="vf-health-sync-btn" style="padding:8px 13px;font-size:.82rem">${words('Sinkronkan', 'Sync')} ${esc(label)}</button>`;
+   const hBtn = healthSlot.querySelector('#vf-health-sync-btn');
+   if (hBtn) hBtn.onclick = async () => {
+    if (!st.available && st.message) {
+     noticeFn?.(st.message);
+     return;
+    }
+    hBtn.disabled = true;
+    const prevTxt = hBtn.textContent;
+    hBtn.textContent = words('Menyinkronkan…', 'Syncing…');
+    try {
+     const out = await syncNativeHealth(apiFn, day, {requestPermissions: true, language: words('id', 'en')});
+     if (!out?.ok) {
+      noticeFn?.(out?.error || words(`Gagal menyinkronkan ${label}.`, `Could not sync ${label}.`));
+      return;
+     }
+     renderWearable();
+     renderHistory();
+     const bits = [];
+     if (out.native?.steps != null) bits.push(`${fmt(out.native.steps)} ${words('langkah', 'steps')}`);
+     if (out.native?.sleep_hours != null) bits.push(`${words('tidur', 'sleep')} ${Number(out.native.sleep_hours).toFixed(1).replace('.', ',')} ${words('jam', 'h')}`);
+     const sess = (out.res?.synced || 0) + (out.res?.updated || 0);
+     if (sess > 0) bits.push(`${sess} ${words('sesi', 'session(s)')}`);
+     noticeFn?.(bits.length
+      ? `${label} ${words('disinkronkan', 'synced')}: ${bits.join(' · ')}.`
+      : `${label} ${words('disinkronkan untuk hari ini.', 'synced for today.')}`);
+    } catch (e) {
+     noticeFn?.(e?.message || words(`Gagal menyinkronkan ${label}.`, `Failed to sync ${label}.`));
+    } finally {
+     hBtn.disabled = false;
+     hBtn.textContent = prevTxt;
+    }
+   };
+  })();
+ }
  const stravaSlot = root.querySelector('#vf-strava-slot');
  const renderStravaControl = (st) => {
   if (!stravaSlot || !apiFn) return;
