@@ -133,6 +133,30 @@ def db(write=False):
 _MICROS_MIGRATED = False
 _V53_MIGRATED = False
 _V54_MIGRATED = False
+_V55_MIGRATED = False
+
+
+def _ensure_v55_schema(c):
+    global _V55_MIGRATED
+    if _V55_MIGRATED:
+        return
+    c.run(
+        """CREATE TABLE IF NOT EXISTS wearable_connections(
+            user_id TEXT NOT NULL,
+            provider TEXT NOT NULL,
+            external_user_id TEXT,
+            display_label TEXT NOT NULL DEFAULT '',
+            access_token TEXT NOT NULL,
+            refresh_token TEXT NOT NULL DEFAULT '',
+            expires_at INTEGER NOT NULL DEFAULT 0,
+            scope TEXT NOT NULL DEFAULT '',
+            last_sync_at TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY(user_id, provider)
+        )"""
+    )
+    _V55_MIGRATED = True
 
 
 def _ensure_v54_schema(c):
@@ -248,12 +272,13 @@ def init():
     # Fast path on Vercel serverless: skip heavy seeding/dedupe if Neon DB is already initialized.
     if IS_VERCEL and PG:
         try:
-            with db(not (_MICROS_MIGRATED and _V53_MIGRATED and _V54_MIGRATED)) as c:
+            with db(not (_MICROS_MIGRATED and _V53_MIGRATED and _V54_MIGRATED and _V55_MIGRATED)) as c:
                 row = c.one("SELECT COUNT(*) AS n FROM foods")
                 if row and int(row["n"]) >= 100:
                     _ensure_micro_columns(c)
                     _ensure_v53_schema(c)
                     _ensure_v54_schema(c)
+                    _ensure_v55_schema(c)
                     return
         except Exception:
             pass
@@ -281,6 +306,7 @@ def init():
         _ensure_micro_columns(c)
         _ensure_v53_schema(c)
         _ensure_v54_schema(c)
+        _ensure_v55_schema(c)
 
         # Optional PostgreSQL trigram index for faster typo-tolerant food search.
         if PG:

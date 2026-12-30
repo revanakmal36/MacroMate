@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
-from datetime import date
+import xml.etree.ElementTree as ET
+from datetime import date, datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 
 from . import auth
@@ -477,3 +479,348 @@ def sync_local_activities(body: LocalSyncPayload, user=Depends(auth.current)):
                 )
                 migrated += 1
     return {"ok": True, "migrated": migrated}
+
+
+def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    r = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
+
+
+def _parse_iso_ts(text: str | None) -> datetime | None:
+    if not text:
+        return None
+    s = text.strip().replace("Z", "+00:00")
+    try:
+        dt = datetime.fromisoformat(s)
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+def _strip_ns(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1].lower()
+
+
+def _sport_met(sport_raw: str) -> tuple[str, float]:
+    low = (sport_raw or "").strip().lower()
+    if any(k in low for k in ("run", "lari", "jog")):
+        return ("Lari", 9.5)
+    if any(k in low for k in ("cycl", "bik", "rid", "sepeda")):
+        return ("Bersepeda", 7.5)
+    if any(k in low for k in ("walk", "jalan")):
+        return ("Jalan cepat", 4.3)
+    if any(k in low for k in ("hik", "trail")):
+        return ("Hiking", 6.5)
+    if any(k in low for k in ("swim", "renang")):
+        return ("Renang", 8.5)
+    if any(k in low for k in ("weight", "strength", "gym", "beban")):
+        return ("Latihan beban", 5.5)
+    return ("Latihan GPS", 6.5)
+
+
+def _fmt_pace_km(dist_km: float, dur_min: float) -> str | None:
+    if dist_km < 0.1 or dur_min <= 0:
+        return None
+    sec_per_km = (dur_min * 60.0) / dist_km
+    if sec_per_km < 120 or sec_per_km > 1800:
+        return None
+    m = int(sec_per_km // 60)
+    s = int(round(sec_per_km % 60))
+    if s == 60:
+        m += 1
+        s = 0
+    return f"{m}:{s:02d} /km"
+
+
+def _user_weight_kg(c, user_id: str) -> float:
+    row = c.one(
+        """SELECT b.weight_kg FROM user_biometrics b JOIN daily_targets t
+           ON t.biometric_id=b.id WHERE t.user_id=? AND t.is_active=1""",
+        (user_id,),
+    )
+    return float(row["weight_kg"]) if row and row.get("weight_kg") else 68.0
+
+
+def parse_gpx_bytes(raw: bytes, fallback_date: str, weight_kg: float = 68.0) -> dict:
+    try:
+        root_el = ET.fromstring(raw)
+    except ET.ParseError:
+        raise HTTPException(422, "File GPX tidak valid atau rusak.")
+
+    name = ""
+    sport_raw = ""
+    pts: list[tuple[float, float, float | None, datetime | None, float | None, float | None]] = []
+
+    for el in root_el.iter():
+        tag = _strip_ns(el.tag)
+        if tag == "name" and not name and (el.text or "").strip():
+            name = el.text.strip()[:100]
+        elif tag == "type" and not sport_raw and (el.text or "").strip():
+            sport_raw = el.text.strip()
+        elif tag == "trkpt":
+            try:
+                lat = float(el.attrib["lat"])
+                lon = float(el.attrib["lon"])
+            except (KeyError, ValueError):
+                continue
+            ele = None
+            ts = None
+            hr = None
+            cad = None
+            for child in el.iter():
+                ctag = _strip_ns(child.tag)
+                ctext = (child.text or "").strip()
+                if not ctext:
+                    continue
+                if ctag == "ele" and ele is None:
+                    ele = _to_float(ctext)
+                elif ctag == "time" and ts is None:
+                    ts = _parse_iso_ts(ctext)
+                elif ctag in ("hr", "heartrate", "heart_rate") and hr is None:
+                    hr = _to_float(ctext)
+                elif ctag in ("cad", "cadence", "runcadence") and cad is None:
+                    cad = _to_float(ctext)
+            pts.append((lat, lon, ele, ts, hr, cad))
+
+    if len(pts) < 2:
+        raise HTTPException(422, "File GPX tidak memiliki titik rute (trkpt) yang cukup.")
+
+    dist_km = 0.0
+    elev_gain = 0.0
+    moving_sec = 0.0
+    hrs: list[float] = []
+    cads: list[float] = []
+    first_ts = None
+
+    for idx, (lat, lon, ele, ts, hr, cad) in enumerate(pts):
+        if ts and first_ts is None:
+            first_ts = ts
+        if hr and 30 <= hr <= 240:
+            hrs.append(hr)
+        if cad and cad > 0:
+            cads.append(cad)
+        if idx > 0:
+            p_lat, p_lon, p_ele, p_ts, _, _ = pts[idx - 1]
+            step_km = _haversine_km(p_lat, p_lon, lat, lon)
+            if step_km < 1.0:  # ignore GPS teleport glitches
+                dist_km += step_km
+            if ele is not None and p_ele is not None and (ele - p_ele) > 0.5 and (ele - p_ele) < 50:
+                elev_gain += (ele - p_ele)
+            if ts and p_ts:
+                dt = (ts - p_ts).total_seconds()
+                if 0 < dt <= 120:
+                    moving_sec += dt
+
+    if moving_sec <= 0 and first_ts and pts[-1][3]:
+        moving_sec = max(60.0, (pts[-1][3] - first_ts).total_seconds())
+    dur_min = round(max(1.0, moving_sec / 60.0), 1) if moving_sec > 0 else round(max(10.0, dist_km * 7.5), 1)
+
+    sport_label, met = _sport_met(sport_raw or name)
+    title = name or sport_label
+    logged_date = first_ts.astimezone(timezone.utc).strftime("%Y-%m-%d") if first_ts else fallback_date
+    kcal = round(max(1.0, met * weight_kg * (dur_min / 60.0)), 1)
+    avg_hr = round(sum(hrs) / len(hrs), 1) if hrs else None
+    cad_avg = round(sum(cads) / len(cads), 1) if cads else None
+    if cad_avg is not None and sport_label == "Lari" and cad_avg < 115:
+        cad_avg = round(cad_avg * 2.0, 1)
+    pace = _fmt_pace_km(dist_km, dur_min) if sport_label in ("Lari", "Jalan cepat", "Hiking") else None
+
+    parts = [f"{dist_km:.2f} km"]
+    if pace:
+        parts.append(f"Pace {pace}")
+    if cad_avg:
+        parts.append(f"Kadens {round(cad_avg)} lpm")
+    if avg_hr:
+        parts.append(f"HR {round(avg_hr)} bpm")
+    if elev_gain >= 10:
+        parts.append(f"Elev +{round(elev_gain)} m")
+
+    sig = f"gpx|{logged_date}|{title.lower()}|{round(dist_km,2)}|{round(dur_min,1)}"
+    ext_id = "gpx-" + hashlib.sha1(sig.encode("utf-8")).hexdigest()[:16]
+    intensity = "Berat" if (avg_hr and avg_hr >= 158) or met >= 9.0 else ("Ringan" if met <= 4.5 else "Sedang")
+    return {
+        "logged_date": logged_date,
+        "source": "gpx",
+        "external_id": ext_id,
+        "activity_type": title[:100],
+        "duration_min": dur_min,
+        "intensity_label": intensity,
+        "distance_km": round(dist_km, 2),
+        "active_kcal": kcal,
+        "avg_pace": pace,
+        "avg_hr": avg_hr,
+        "cadence_avg": cad_avg,
+        "added_weight_kg": 0.0,
+        "notes": " · ".join(parts)[:500],
+        "exercises_json": "[]",
+        "stridelab_score": None,
+    }
+
+
+def parse_tcx_bytes(raw: bytes, fallback_date: str, weight_kg: float = 68.0) -> dict:
+    try:
+        root_el = ET.fromstring(raw)
+    except ET.ParseError:
+        raise HTTPException(422, "File TCX tidak valid atau rusak.")
+
+    sport_raw = ""
+    start_id = ""
+    total_sec = 0.0
+    total_dist_m = 0.0
+    total_kcal = 0.0
+    hrs: list[float] = []
+    cads: list[float] = []
+
+    for el in root_el.iter():
+        tag = _strip_ns(el.tag)
+        if tag == "activity" and not sport_raw:
+            sport_raw = el.attrib.get("Sport") or ""
+        elif tag == "id" and not start_id and (el.text or "").strip():
+            start_id = el.text.strip()
+        elif tag == "lap":
+            for child in el:
+                ctag = _strip_ns(child.tag)
+                if ctag == "totaltimeseconds":
+                    total_sec += _to_float(child.text) or 0.0
+                elif ctag == "distancemeters":
+                    total_dist_m += _to_float(child.text) or 0.0
+                elif ctag == "calories":
+                    total_kcal += _to_float(child.text) or 0.0
+                elif ctag == "averageheartratebpm":
+                    for sub in child.iter():
+                        if _strip_ns(sub.tag) == "value":
+                            v = _to_float(sub.text)
+                            if v and 30 <= v <= 240:
+                                hrs.append(v)
+                elif ctag == "cadence":
+                    v = _to_float(child.text)
+                    if v and v > 0:
+                        cads.append(v)
+        elif tag == "trackpoint":
+            for child in el.iter():
+                ctag = _strip_ns(child.tag)
+                if ctag == "heartratebpm":
+                    for sub in child.iter():
+                        if _strip_ns(sub.tag) == "value":
+                            v = _to_float(sub.text)
+                            if v and 30 <= v <= 240:
+                                hrs.append(v)
+                elif ctag in ("cadence", "runcadence"):
+                    v = _to_float(child.text)
+                    if v and v > 0:
+                        cads.append(v)
+
+    if total_sec <= 0 and total_dist_m <= 0 and total_kcal <= 0:
+        raise HTTPException(422, "File TCX tidak berisi data sesi latihan (Lap/Trackpoint).")
+
+    sport_label, met = _sport_met(sport_raw)
+    dur_min = round(max(1.0, total_sec / 60.0), 1) if total_sec > 0 else 30.0
+    dist_km = round(total_dist_m / 1000.0, 2) if total_dist_m > 0 else None
+    kcal = round(total_kcal, 1) if total_kcal > 0 else round(max(1.0, met * weight_kg * (dur_min / 60.0)), 1)
+    logged_date = _normalize_date(start_id, fallback_date)
+    avg_hr = round(sum(hrs) / len(hrs), 1) if hrs else None
+    cad_avg = round(sum(cads) / len(cads), 1) if cads else None
+    if cad_avg is not None and sport_label == "Lari" and cad_avg < 115:
+        cad_avg = round(cad_avg * 2.0, 1)
+    pace = _fmt_pace_km(dist_km, dur_min) if (dist_km and sport_label in ("Lari", "Jalan cepat", "Hiking")) else None
+
+    parts = []
+    if dist_km:
+        parts.append(f"{dist_km:.2f} km")
+    if pace:
+        parts.append(f"Pace {pace}")
+    if cad_avg:
+        parts.append(f"Kadens {round(cad_avg)} lpm")
+    if avg_hr:
+        parts.append(f"HR {round(avg_hr)} bpm")
+
+    sig = f"tcx|{logged_date}|{sport_label.lower()}|{dist_km or 0}|{round(dur_min,1)}|{round(kcal)}"
+    ext_id = "tcx-" + hashlib.sha1(sig.encode("utf-8")).hexdigest()[:16]
+    intensity = "Berat" if (avg_hr and avg_hr >= 158) or met >= 9.0 else ("Ringan" if met <= 4.5 else "Sedang")
+    return {
+        "logged_date": logged_date,
+        "source": "tcx",
+        "external_id": ext_id,
+        "activity_type": f"{sport_label} (TCX)",
+        "duration_min": dur_min,
+        "intensity_label": intensity,
+        "distance_km": dist_km,
+        "active_kcal": kcal,
+        "avg_pace": pace,
+        "avg_hr": avg_hr,
+        "cadence_avg": cad_avg,
+        "added_weight_kg": 0.0,
+        "notes": " · ".join(parts)[:500],
+        "exercises_json": "[]",
+        "stridelab_score": None,
+    }
+
+
+@router.post("/activities/import-file", status_code=201)
+async def import_activity_file(
+    file: UploadFile = File(...),
+    logged_date: str | None = Form(None),
+    user=Depends(auth.current),
+):
+    raw = await file.read(10_000_001)
+    if not raw or len(raw) > 10_000_000:
+        raise HTTPException(413, "Ukuran file maksimal 10 MB.")
+    fname = (file.filename or "").lower()
+    fallback = _normalize_date(logged_date, str(today()))
+
+    if fname.endswith(".json") or raw.lstrip().startswith((b"{", b"[")):
+        try:
+            parsed = json.loads(raw.decode("utf-8-sig"))
+        except Exception:
+            raise HTTPException(422, "File JSON tidak dapat dibaca.")
+        return import_stridelab(StrideLabImport(payload=parsed, logged_date=date.fromisoformat(fallback)), user=user)
+
+    with db(True) as c:
+        weight_kg = _user_weight_kg(c, user)
+        if fname.endswith(".tcx") or b"TrainingCenterDatabase" in raw[:800]:
+            act = parse_tcx_bytes(raw, fallback, weight_kg)
+        elif fname.endswith(".gpx") or b"<gpx" in raw[:800].lower():
+            act = parse_gpx_bytes(raw, fallback, weight_kg)
+        else:
+            raise HTTPException(422, "Format file belum didukung. Gunakan file .GPX, .TCX, atau .JSON StrideLab.")
+
+        dup = c.one(
+            "SELECT id FROM activity_logs WHERE user_id=? AND source=? AND external_id=?",
+            (user, act["source"], act["external_id"]),
+        )
+        imported, updated = 0, 0
+        if dup:
+            c.run(
+                """UPDATE activity_logs SET
+                       logged_date=?, activity_type=?, duration_min=?, intensity_label=?,
+                       distance_km=?, active_kcal=?, avg_pace=?, avg_hr=?, cadence_avg=?, notes=?
+                   WHERE id=?""",
+                (
+                    act["logged_date"], act["activity_type"], act["duration_min"], act["intensity_label"],
+                    act["distance_km"], act["active_kcal"], act["avg_pace"], act["avg_hr"], act["cadence_avg"],
+                    act["notes"], dup["id"],
+                ),
+            )
+            updated = 1
+        else:
+            c.run(
+                """INSERT INTO activity_logs(
+                       id, user_id, logged_date, source, external_id, activity_type, duration_min,
+                       intensity_label, distance_km, active_kcal, avg_pace, avg_hr, cadence_avg,
+                       added_weight_kg, notes, exercises_json, stridelab_score
+                   ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    uid(), user, act["logged_date"], act["source"], act["external_id"],
+                    act["activity_type"], act["duration_min"], act["intensity_label"],
+                    act["distance_km"], act["active_kcal"], act["avg_pace"], act["avg_hr"],
+                    act["cadence_avg"], act["added_weight_kg"], act["notes"],
+                    act["exercises_json"], act["stridelab_score"],
+                ),
+            )
+            imported = 1
+        summary = get_day_activity_summary(c, user, act["logged_date"])
+    return {"imported": imported, "updated": updated, "format": act["source"].upper(), **summary}

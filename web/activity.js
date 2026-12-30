@@ -133,6 +133,8 @@ function sourceLabel(src, words){
  if (s === 'stridelab') return 'StrideLab';
  if (s === 'health_connect') return 'Health Connect';
  if (s === 'apple_health') return 'Apple Health';
+ if (s === 'gpx') return 'GPX';
+ if (s === 'tcx') return 'TCX';
  return words('Manual', 'Manual');
 }
 
@@ -310,24 +312,25 @@ export function olahragaActivityHtml(day, words){
      : words('Impor sesi Strava, WHOOP, atau Smartwatch dari StrideLab langsung ke jurnal cloud VibeFuel.', 'Import Strava, WHOOP, or Smartwatch sessions from StrideLab straight into your VibeFuel cloud log.')}</div>
    </div>
    <div class="vf-bridge-actions">
-    <button type="button" class="btn" id="vf-sl-toggle" style="padding:8px 13px;font-size:.82rem">${words('Impor StrideLab', 'Import StrideLab')}</button>
+    <span id="vf-strava-slot" style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap"></span>
+    <button type="button" class="btn" id="vf-sl-toggle" style="padding:8px 13px;font-size:.82rem">${words('Impor GPX / TCX / JSON', 'Import GPX / TCX / JSON')}</button>
     <a class="ghost" href="${STRIDELAB_URL}" target="_blank" rel="noopener noreferrer" style="padding:8px 12px;font-size:.82rem;text-decoration:none">${words('Buka StrideLab ↗', 'Open StrideLab ↗')}</a>
    </div>
   </div>
   <section class="card vf-sl-drawer" id="vf-sl-drawer" hidden>
    <div class="rowline" style="margin-bottom:8px">
     <div>
-     <p class="card-kicker">StrideLab Bridge · Strava / WHOOP / Smartwatch</p>
-     <h3 style="margin:2px 0 0">${words('Tempel JSON dari StrideLab atau unggah file .json', 'Paste StrideLab JSON or upload .json file')}</h3>
+     <p class="card-kicker">Gratis · File .GPX / .TCX &amp; StrideLab JSON</p>
+     <h3 style="margin:2px 0 0">${words('Unggah file .GPX / .TCX atau tempel JSON StrideLab', 'Upload .GPX / .TCX file or paste StrideLab JSON')}</h3>
     </div>
     <button type="button" class="ghost" id="vf-sl-close">${words('Tutup', 'Close')}</button>
    </div>
-   <p class="fine" style="margin:0 0 8px">${words('Di StrideLab, klik “Salin Data JSON” lalu tempel di bawah ini. Kalori aktif, jarak, pace, kadens, serta WHOOP Recovery/Strain/HRV/Sleep otomatis masuk ke VibeFuel.', 'In StrideLab, click “Salin Data JSON” and paste below. Active burn, distance, pace, cadence, and WHOOP Recovery/Strain/HRV/Sleep sync automatically.')}</p>
+   <p class="fine" style="margin:0 0 8px">${words('Unggah file .GPX / .TCX hasil ekspor gratis dari Strava, Garmin, atau smartwatch, atau tempel JSON dari StrideLab (“Salin Data JSON”).', 'Upload a free .GPX / .TCX export from Strava, Garmin, or your smartwatch, or paste JSON from StrideLab (“Salin Data JSON”).')}</p>
    <textarea id="vf-sl-json" rows="4" class="vf-sl-textarea" placeholder='{"source":"strava","name":"Outdoor Run","distance_km":5.2,"active_kcal":348,"moving_time":"40:46"}'></textarea>
    <div class="rowline" style="margin-top:10px;flex-wrap:wrap;gap:8px">
     <label class="ghost" style="cursor:pointer;padding:8px 12px;font-size:.82rem">
-     ${words('Pilih file .json', 'Choose .json file')}
-     <input type="file" id="vf-sl-file" accept=".json,application/json" hidden>
+     ${words('Pilih file .GPX / .TCX / .JSON', 'Choose .GPX / .TCX / .JSON')}
+     <input type="file" id="vf-sl-file" accept=".gpx,.tcx,.json,application/gpx+xml,application/xml,text/xml,application/json" hidden>
     </label>
     <div style="display:flex;align-items:center;gap:8px">
      <span class="fine" id="vf-sl-status" role="status"></span>
@@ -516,6 +519,30 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn){
   slFile.onchange = async () => {
    const f = slFile.files?.[0];
    if (!f) return;
+   const lower = f.name.toLowerCase();
+   if (lower.endsWith('.gpx') || lower.endsWith('.tcx')) {
+    slStatus.textContent = words(`Memproses ${f.name}…`, `Importing ${f.name}…`);
+    slImport.disabled = true;
+    try {
+     const fd = new FormData();
+     fd.append('file', f);
+     fd.append('logged_date', day);
+     const res = await apiFn('/activities/import-file', 'POST', fd);
+     if (res?.date) hydrateActivityFromBundle(res.date, res);
+     hydrateActivityFromBundle(day, res?.date === day ? res : await apiFn(`/activities?date=${encodeURIComponent(day)}`));
+     slStatus.textContent = '';
+     slDrawer.hidden = true;
+     renderWearable();
+     renderHistory();
+     noticeFn?.(words(`File ${res.format || 'GPS'} berhasil diimpor ke riwayat (${res.date}).`, `${res.format || 'GPS'} file imported to log (${res.date}).`));
+    } catch (e) {
+     slStatus.textContent = e?.message || words('Gagal membaca file GPX/TCX.', 'Could not parse GPX/TCX file.');
+    } finally {
+     slImport.disabled = false;
+     slFile.value = '';
+    }
+    return;
+   }
    slJson.value = await f.text();
    slStatus.textContent = words(`File ${f.name} siap diimpor.`, `${f.name} ready to import.`);
   };
@@ -608,16 +635,88 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn){
  renderMoves();
  renderWearable();
  renderHistory();
+ const stravaSlot = root.querySelector('#vf-strava-slot');
+ const renderStravaControl = (st) => {
+  if (!stravaSlot || !apiFn) return;
+  if (st?.connected) {
+   const ath = st.athlete_name ? ` (${esc(st.athlete_name)})` : '';
+   stravaSlot.innerHTML = `<button type="button" class="ghost" id="vf-strava-sync" style="padding:8px 12px;font-size:.82rem">${words('Sinkronkan Strava', 'Sync Strava')}${ath}</button><button type="button" class="ghost" id="vf-strava-disc" style="padding:8px 10px;font-size:.78rem;color:var(--muted)">${words('Putuskan', 'Disconnect')}</button>`;
+   const syncBtn = stravaSlot.querySelector('#vf-strava-sync');
+   const discBtn = stravaSlot.querySelector('#vf-strava-disc');
+   if (syncBtn) syncBtn.onclick = async () => {
+    syncBtn.disabled = true;
+    const prevTxt = syncBtn.textContent;
+    syncBtn.textContent = words('Menyinkronkan…', 'Syncing…');
+    try {
+     const res = await apiFn(`/integrations/strava/sync?date=${encodeURIComponent(day)}`, 'POST');
+     hydrateActivityFromBundle(day, res);
+     renderWearable();
+     renderHistory();
+     noticeFn?.(words(`Strava disinkronkan (${res.synced} baru, ${res.updated} diperbarui).`, `Strava synced (${res.synced} new, ${res.updated} updated).`));
+    } catch (e) {
+     noticeFn?.(e?.message || words('Gagal sinkron Strava.', 'Failed to sync Strava.'));
+    } finally {
+     syncBtn.disabled = false;
+     syncBtn.textContent = prevTxt;
+    }
+   };
+   if (discBtn) discBtn.onclick = async () => {
+    if (!window.confirm(words('Putuskan koneksi akun Strava dari VibeFuel?', 'Disconnect your Strava account from VibeFuel?'))) return;
+    try {
+     await apiFn('/integrations/strava', 'DELETE');
+     renderStravaControl({connected: false, configured: true});
+     noticeFn?.(words('Koneksi Strava diputuskan.', 'Strava disconnected.'));
+    } catch (e) {
+     noticeFn?.(e?.message || words('Gagal memutuskan Strava.', 'Could not disconnect Strava.'));
+    }
+   };
+  } else if (st?.configured) {
+   stravaSlot.innerHTML = `<button type="button" class="ghost" id="vf-strava-btn" style="padding:8px 12px;font-size:.82rem">${words('Hubungkan Strava', 'Connect Strava')}</button>`;
+   const connBtn = stravaSlot.querySelector('#vf-strava-btn');
+   if (connBtn) connBtn.onclick = async () => {
+    connBtn.disabled = true;
+    try {
+     const res = await apiFn('/integrations/strava/connect');
+     if (res?.auth_url) location.href = res.auth_url;
+    } catch (e) {
+     noticeFn?.(e?.message || words('Strava OAuth belum diaktifkan di server.', 'Strava OAuth is not configured on the server yet.'));
+    } finally {
+     connBtn.disabled = false;
+    }
+   };
+  } else {
+   stravaSlot.innerHTML = '';
+  }
+ };
+
  if (apiFn) {
   (async () => {
+   // Handle redirect feedback from /api/integrations/strava/callback
+   const h = location.hash || '';
+   const qi = h.indexOf('?');
+   if (qi >= 0) {
+    const sp = new URLSearchParams(h.slice(qi + 1));
+    const stFlag = sp.get('strava');
+    if (stFlag) {
+     history.replaceState(null, '', location.pathname + '#olahraga');
+     if (stFlag === 'connected') noticeFn?.(words('Strava berhasil terhubung & aktivitas terbaru disinkronkan.', 'Strava connected & recent activities synced.'));
+     else if (stFlag === 'cancelled') noticeFn?.(words('Koneksi Strava dibatalkan.', 'Strava connection cancelled.'));
+     else noticeFn?.(words('Gagal menghubungkan Strava. Coba lagi.', 'Could not connect Strava. Please retry.'));
+    }
+   }
    await migrateLocalActivitiesOnce(apiFn);
    await checkStrideLabBridge(apiFn, noticeFn, words);
    try {
-    const fresh = await apiFn(`/activities?date=${encodeURIComponent(day)}`);
+    const [fresh, status] = await Promise.all([
+     apiFn(`/activities?date=${encodeURIComponent(day)}`),
+     apiFn('/integrations/status').catch(() => null),
+    ]);
     if (!root.isConnected) return;
     hydrateActivityFromBundle(day, fresh);
     renderWearable();
     renderHistory();
+    if (status?.strava) renderStravaControl(status.strava);
+    else renderStravaControl({connected: false});
    } catch {}
   })();
  }

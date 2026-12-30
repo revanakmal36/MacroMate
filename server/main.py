@@ -73,6 +73,8 @@ from .chat import router as chat_router
 api.include_router(chat_router)
 from .activities import router as activities_router, get_day_activity_summary
 api.include_router(activities_router)
+from .strava import router as strava_router
+api.include_router(strava_router)
 user_dep = Depends(auth.current)
 
 
