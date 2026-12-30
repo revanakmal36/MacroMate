@@ -333,7 +333,7 @@ export function journalActivitySummaryHtml(day, words, bundleAct){
    </div>
    <p class="fine" style="margin:0 0 ${wText ? '6px' : '10px'}">${list.length
     ? words(`${list.length} sesi tercatat (tersinkron ke akun).`, `${list.length} session(s) logged (cloud-synced).`)
-    : words('Belum ada aktivitas dicatat hari ini. Impor dari StrideLab atau catat manual.', 'No activities logged today. Import from StrideLab or log manually.')}</p>
+    : words('Belum ada aktivitas dicatat hari ini. Impor file GPX/TCX/JSON atau catat manual.', 'No activities logged today. Import GPX/TCX/JSON or log manually.')}</p>
    ${wText ? `<p class="fine num" style="margin:0 0 10px;color:var(--brand);font-weight:600">${esc(wText)}</p>` : ''}
   </div>
   <div>
@@ -347,7 +347,7 @@ export function journalActivitySummaryHtml(day, words, bundleAct){
      <span class="vf-slider"></span>
     </label>
    </div>
-   <a href="#olahraga" class="ghost vf-act-cta">${words('Catat aktivitas & StrideLab di Olahraga →', 'Log activity & StrideLab in Workouts →')}</a>
+   <a href="#olahraga" class="ghost vf-act-cta">${words('Catat & impor aktivitas di Olahraga →', 'Log & import workouts →')}</a>
   </div>
  </section>`;
 }
@@ -372,41 +372,6 @@ export function olahragaActivityHtml(day, words){
  const wearable = getDayWearable(day);
  const wText = wearableReadout(wearable, words);
  return `<div class="vf-olahraga-add">
-  <div class="vf-step-notice vf-bridge-bar">
-   <div style="min-width:0">
-    <strong>${words('Sinkronisasi StrideLab & Perangkat', 'StrideLab & Device Sync')}</strong>
-    <div class="fine" id="vf-wearable-line">${wText
-     ? esc(wText)
-     : words('Impor sesi Strava, WHOOP, atau Smartwatch dari StrideLab langsung ke jurnal cloud VibeFuel.', 'Import Strava, WHOOP, or Smartwatch sessions from StrideLab straight into your VibeFuel cloud log.')}</div>
-   </div>
-   <div class="vf-bridge-actions">
-    <span id="vf-health-slot" style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap"></span>
-    <span id="vf-strava-slot" style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap"></span>
-    <button type="button" class="btn" id="vf-sl-toggle" style="padding:8px 13px;font-size:.82rem">${words('Impor GPX / TCX / JSON', 'Import GPX / TCX / JSON')}</button>
-    <a class="ghost" href="${STRIDELAB_URL}" target="_blank" rel="noopener noreferrer" style="padding:8px 12px;font-size:.82rem;text-decoration:none">${words('Buka StrideLab ↗', 'Open StrideLab ↗')}</a>
-   </div>
-  </div>
-  <section class="card vf-sl-drawer" id="vf-sl-drawer" hidden>
-   <div class="rowline" style="margin-bottom:8px">
-    <div>
-     <p class="card-kicker">Gratis · File .GPX / .TCX &amp; StrideLab JSON</p>
-     <h3 style="margin:2px 0 0">${words('Unggah file .GPX / .TCX atau tempel JSON StrideLab', 'Upload .GPX / .TCX file or paste StrideLab JSON')}</h3>
-    </div>
-    <button type="button" class="ghost" id="vf-sl-close">${words('Tutup', 'Close')}</button>
-   </div>
-   <p class="fine" style="margin:0 0 8px">${words('Unggah file .GPX / .TCX hasil ekspor gratis dari Strava, Garmin, atau smartwatch, atau tempel JSON dari StrideLab (“Salin Data JSON”).', 'Upload a free .GPX / .TCX export from Strava, Garmin, or your smartwatch, or paste JSON from StrideLab (“Salin Data JSON”).')}</p>
-   <textarea id="vf-sl-json" rows="4" class="vf-sl-textarea" placeholder='{"source":"strava","name":"Outdoor Run","distance_km":5.2,"active_kcal":348,"moving_time":"40:46"}'></textarea>
-   <div class="rowline" style="margin-top:10px;flex-wrap:wrap;gap:8px">
-    <label class="ghost" style="cursor:pointer;padding:8px 12px;font-size:.82rem">
-     ${words('Pilih file .GPX / .TCX / .JSON', 'Choose .GPX / .TCX / .JSON')}
-     <input type="file" id="vf-sl-file" accept=".gpx,.tcx,.json,application/gpx+xml,application/xml,text/xml,application/json" hidden>
-    </label>
-    <div style="display:flex;align-items:center;gap:8px">
-     <span class="fine" id="vf-sl-status" role="status"></span>
-     <button type="button" class="btn" id="vf-sl-import">${words('Impor ke Riwayat', 'Import to Log')}</button>
-    </div>
-   </div>
-  </section>
   <div class="vf-olahraga-grid">
    <section class="card">
     <div class="section-head">
@@ -462,13 +427,46 @@ export function olahragaActivityHtml(day, words){
      </div>
     </form>
    </section>
-   <section class="card">
-    <div class="section-head">
-     <h2>${words('Riwayat aktivitas hari ini', "Today's activity log")}</h2>
-     <span class="fine num" id="vf-act-count">0 ${words('sesi', 'sessions')}</span>
-    </div>
-    <div id="vf-act-history"></div>
-   </section>
+   <div class="vf-olahraga-side">
+    <section class="card vf-import-card">
+     <div class="section-head" style="margin-bottom:6px">
+      <div>
+       <p class="card-kicker" style="margin:0 0 2px">Strava · WHOOP · Smartwatch</p>
+       <h2 style="margin:0">${words('Impor & sinkronisasi', 'Import & sync')}</h2>
+      </div>
+     </div>
+     <p class="fine" id="vf-wearable-line" style="margin:0 0 10px">${wText
+      ? esc(wText)
+      : words('Impor file .GPX, .TCX, atau .JSON dari Strava, WHOOP, smartwatch, atau aplikasi olahraga lain.', 'Import .GPX, .TCX, or .JSON files from Strava, WHOOP, smartwatches, or other fitness apps.')}</p>
+     <div class="vf-bridge-actions">
+      <span id="vf-health-slot" class="vf-inline-slot" hidden></span>
+      <span id="vf-strava-slot" class="vf-inline-slot" hidden></span>
+      <button type="button" class="btn" id="vf-sl-toggle" style="padding:8px 13px;font-size:.82rem">${words('Impor GPX / TCX / JSON', 'Import GPX / TCX / JSON')}</button>
+     </div>
+     <div class="vf-sl-drawer" id="vf-sl-drawer" hidden>
+      <div class="rowline" style="margin-bottom:6px">
+       <strong style="font-size:.82rem">${words('Pilih file atau tempel JSON', 'Choose file or paste JSON')}</strong>
+       <button type="button" class="ghost" id="vf-sl-close" style="padding:4px 10px;font-size:.76rem">${words('Tutup', 'Close')}</button>
+      </div>
+      <textarea id="vf-sl-json" rows="3" class="vf-sl-textarea" placeholder='{"source":"strava","name":"Lari Pagi","distance_km":5.2,"active_kcal":348,"moving_time":"35:20"}'></textarea>
+      <div class="rowline" style="margin-top:8px;flex-wrap:wrap;gap:8px">
+       <label class="ghost" style="cursor:pointer;padding:7px 11px;font-size:.8rem">
+        ${words('Pilih file .GPX / .TCX / .JSON', 'Choose .GPX / .TCX / .JSON')}
+        <input type="file" id="vf-sl-file" accept=".gpx,.tcx,.json,application/gpx+xml,application/xml,text/xml,application/json" hidden>
+       </label>
+       <button type="button" class="btn" id="vf-sl-import" style="padding:7px 12px;font-size:.8rem">${words('Impor ke Riwayat', 'Import to Log')}</button>
+      </div>
+      <div class="fine" id="vf-sl-status" role="status" style="margin-top:6px"></div>
+     </div>
+    </section>
+    <section class="card vf-history-card">
+     <div class="section-head">
+      <h2>${words('Riwayat aktivitas hari ini', "Today's activity log")}</h2>
+      <span class="fine num" id="vf-act-count">0 ${words('sesi', 'sessions')}</span>
+     </div>
+     <div id="vf-act-history"></div>
+    </section>
+   </div>
   </div>
  </div>`;
 }
@@ -619,7 +617,7 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn){
  if (slImport && slJson) {
   slImport.onclick = async () => {
    const txt = slJson.value.trim();
-   if (!txt) { slStatus.textContent = words('Tempel JSON dari StrideLab terlebih dahulu.', 'Paste StrideLab JSON first.'); return; }
+   if (!txt) { slStatus.textContent = words('Tempel data JSON atau pilih file .GPX/.TCX terlebih dahulu.', 'Paste JSON data or choose a .GPX/.TCX file first.'); return; }
    slImport.disabled = true;
    slStatus.textContent = words('Menyinkronkan ke cloud…', 'Syncing to cloud…');
    try {
@@ -631,7 +629,7 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn){
     slDrawer.hidden = true;
     renderWearable();
     renderHistory();
-    noticeFn?.(words(`Berhasil mengimpor ${res.imported + res.updated} sesi dari StrideLab.`, `Imported ${res.imported + res.updated} session(s) from StrideLab.`));
+    noticeFn?.(words(`Berhasil mengimpor ${res.imported + res.updated} sesi aktivitas.`, `Imported ${res.imported + res.updated} activity session(s).`));
    } catch (e) {
     slStatus.textContent = e?.message || words('Format JSON tidak valid.', 'Invalid JSON format.');
    } finally {
@@ -711,6 +709,7 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn){
    if (!root.isConnected || !st || st.provider === 'none') return;
    const label = st.label || (st.platform === 'ios' ? 'Apple Health' : 'Health Connect');
    healthSlot.innerHTML = `<button type="button" class="btn" id="vf-health-sync-btn" style="padding:8px 13px;font-size:.82rem">${words('Sinkronkan', 'Sync')} ${esc(label)}</button>`;
+   healthSlot.hidden = false;
    const hBtn = healthSlot.querySelector('#vf-health-sync-btn');
    if (hBtn) hBtn.onclick = async () => {
     if (!st.available && st.message) {
@@ -751,6 +750,7 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn){
   if (st?.connected) {
    const ath = st.athlete_name ? ` (${esc(st.athlete_name)})` : '';
    stravaSlot.innerHTML = `<button type="button" class="ghost" id="vf-strava-sync" style="padding:8px 12px;font-size:.82rem">${words('Sinkronkan Strava', 'Sync Strava')}${ath}</button><button type="button" class="ghost" id="vf-strava-disc" style="padding:8px 10px;font-size:.78rem;color:var(--muted)">${words('Putuskan', 'Disconnect')}</button>`;
+   stravaSlot.hidden = false;
    const syncBtn = stravaSlot.querySelector('#vf-strava-sync');
    const discBtn = stravaSlot.querySelector('#vf-strava-disc');
    if (syncBtn) syncBtn.onclick = async () => {
@@ -782,6 +782,7 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn){
    };
   } else if (st?.configured) {
    stravaSlot.innerHTML = `<button type="button" class="ghost" id="vf-strava-btn" style="padding:8px 12px;font-size:.82rem">${words('Hubungkan Strava', 'Connect Strava')}</button>`;
+   stravaSlot.hidden = false;
    const connBtn = stravaSlot.querySelector('#vf-strava-btn');
    if (connBtn) connBtn.onclick = async () => {
     connBtn.disabled = true;
@@ -796,6 +797,7 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn){
    };
   } else {
    stravaSlot.innerHTML = '';
+   stravaSlot.hidden = true;
   }
  };
 

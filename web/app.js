@@ -1,6 +1,6 @@
-import {microDisclosureHtml,bindMicroDisclosure,hydrationOpsiCHtml,journalActivitySummaryHtml,olahragaActivityHtml,bindOlahragaActivity,getDayBurn,getIncludeBurn,setIncludeBurn,pushWaterLog,popWaterLog,hydrateActivityFromBundle,migrateLocalActivitiesOnce,autoSyncNativeHealth} from './activity.js?v=v5-7-1';
-import './tanya-gizi.js?v=v5-7-1';
-import {tr,words,lang,locale,isRtl,setLanguage} from './language.js?v=v5-7-1';
+import {microDisclosureHtml,bindMicroDisclosure,hydrationOpsiCHtml,journalActivitySummaryHtml,olahragaActivityHtml,bindOlahragaActivity,getDayBurn,getIncludeBurn,setIncludeBurn,pushWaterLog,popWaterLog,hydrateActivityFromBundle,migrateLocalActivitiesOnce,autoSyncNativeHealth} from './activity.js?v=v5-7-2';
+import './tanya-gizi.js?v=v5-7-2';
+import {tr,words,lang,locale,isRtl,setLanguage} from './language.js?v=v5-7-2';
 import {$,esc,fmt,nutrientText,today,defaultMealType,meals,sources,field,select,session,setSession,api,modal,close,notice,submit,dateText,cacheGet,cacheSet,cacheClearAll} from './core.js?v=v4-3';
 import {openLog,reviewDraft,setScanProvider,prefetchCatalog,setRecentFoods} from './log.js?v=v4-3';
 import {plannerScreen} from './planner.js?v=v4-3';
