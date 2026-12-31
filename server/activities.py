@@ -1033,4 +1033,5 @@ def sync_native_health(body: HealthSyncPayload, user=Depends(auth.current)):
                 synced += 1
 
         summary = get_day_activity_summary(c, user, d_str)
-    return {"ok": True, "source": source, "synced": synced, "updated": updated, **summary}
+    synced_dates = sorted({str(w.logged_date or d_str) for w in body.workouts})
+    return {"ok": True, "source": source, "synced": synced, "updated": updated, "synced_dates": synced_dates, **summary}

@@ -638,8 +638,9 @@ export function olahragaActivityHtml(day, words, bio){
       : words('Sinkronkan Health Connect / Apple Health atau impor file .GPX, .TCX, atau .JSON.', 'Sync Health Connect / Apple Health or import .GPX, .TCX, or .JSON files.')}</p>
      <div class="vf-sync-stack">
       <div class="vf-sync-row" id="vf-health-slot" hidden></div>
-      <div class="vf-sync-row">
-       <button type="button" class="ghost vf-gpx-btn" id="vf-sl-toggle">${words('Impor file GPX / TCX / JSON', 'Import GPX / TCX / JSON file')}</button>
+      <div class="vf-sync-row" id="vf-web-sync-row">
+       <button type="button" class="btn" id="vf-cloud-refresh-btn" style="padding:8px 13px;font-size:.82rem">${words('Segarkan Data HP / Cloud', 'Refresh Phone / Cloud Data')}</button>
+       <button type="button" class="vf-strava-btn" id="vf-sl-toggle"><span class="vf-strava-dot" aria-hidden="true"></span>${words('Impor Strava (GPX / TCX / JSON)', 'Import Strava (GPX / TCX / JSON)')}</button>
       </div>
      </div>
      <div class="vf-sl-drawer" id="vf-sl-drawer" hidden>
@@ -953,14 +954,45 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn, bio){
  renderWearable();
  renderHistory();
 
+ const cloudRefreshBtn = root.querySelector('#vf-cloud-refresh-btn');
+ if (cloudRefreshBtn && apiFn) {
+  cloudRefreshBtn.onclick = async () => {
+   cloudRefreshBtn.disabled = true;
+   const prev = cloudRefreshBtn.textContent;
+   cloudRefreshBtn.textContent = words('Menyegarkan…', 'Refreshing…');
+   try {
+    const fresh = await apiFn(`/activities?date=${encodeURIComponent(day)}`);
+    latestBundle = fresh;
+    hydrateActivityFromBundle(day, fresh);
+    renderWearable();
+    renderHistory();
+    noticeFn?.(words('Data aktivitas & langkah terbaru dari cloud sudah diperbarui.', 'Latest activity & step data refreshed from cloud.'));
+   } catch (e) {
+    noticeFn?.(e?.message || words('Gagal menyegarkan data cloud.', 'Failed to refresh cloud data.'));
+   } finally {
+    cloudRefreshBtn.disabled = false;
+    cloudRefreshBtn.textContent = prev;
+   }
+  };
+ }
+
  const healthSlot = root.querySelector('#vf-health-slot');
  if (healthSlot && window.ReactNativeWebView && apiFn) {
   (async () => {
    const st = await callNativeHealth('health-status', {language: words('id', 'en')}, 4000);
    if (!root.isConnected || !st || st.provider === 'none') return;
    const label = st.label || (st.platform === 'ios' ? 'Apple Health' : 'Health Connect');
-   healthSlot.innerHTML = `<button type="button" class="btn" id="vf-health-steps-btn" style="padding:8px 13px;font-size:.82rem">${words('Sinkronkan Langkah HP', 'Sync Phone Steps')}</button><button type="button" class="vf-strava-btn" id="vf-health-workouts-btn"><span class="vf-strava-dot" aria-hidden="true"></span>${words('Sinkronkan Sesi Strava / Olahraga', 'Sync Strava / Workout Sessions')}</button>`;
+   if (cloudRefreshBtn) cloudRefreshBtn.hidden = true;
+   if (slToggle) {
+    slToggle.className = 'ghost vf-gpx-btn';
+    slToggle.textContent = words('Impor file GPX / TCX / JSON', 'Import GPX / TCX / JSON file');
+   }
+   healthSlot.innerHTML = `<button type="button" class="btn" id="vf-health-steps-btn" style="padding:8px 13px;font-size:.82rem">${words('Sinkronkan Langkah HP', 'Sync Phone Steps')}</button><button type="button" class="vf-strava-btn" id="vf-health-workouts-btn"><span class="vf-strava-dot" aria-hidden="true"></span>${words('Sinkronkan Sesi Strava / Olahraga', 'Sync Strava / Workout Sessions')}</button><button type="button" class="ghost vf-gpx-btn" id="vf-health-settings-btn">${words('Izin Health Connect', 'Health Permissions')}</button>`;
    healthSlot.hidden = false;
+   const settingsBtn = healthSlot.querySelector('#vf-health-settings-btn');
+   if (settingsBtn) settingsBtn.onclick = () => {
+    try { window.ReactNativeWebView?.postMessage(JSON.stringify({action: 'open-health-settings'})); } catch {}
+   };
    const runMode = async (btn, mode) => {
     if (!st.available && st.message) { noticeFn?.(st.message); return; }
     btn.disabled = true;
@@ -987,9 +1019,14 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn, bio){
        : `${words('Belum ada data langkah baru di', 'No new step data in')} ${label}.`);
      } else {
       const sess = (out.res?.synced || 0) + (out.res?.updated || 0);
-      noticeFn?.(sess > 0
-       ? words(`${sess} sesi olahraga (Strava / ${label}) berhasil disinkronkan.`, `${sess} workout session(s) (Strava / ${label}) synced.`)
-       : words(`Belum ada sesi olahraga hari ini di ${label}. Pastikan Strava Android sudah tersambung ke ${label} (hanya aktivitas baru setelah tersambung yang otomatis terkirim).`, `No workouts found today in ${label}. Make sure Strava Android is linked to ${label} (only new workouts recorded after linking sync automatically).`));
+      const dates = Array.isArray(out.res?.synced_dates) && out.res.synced_dates.length ? ` (${out.res.synced_dates.join(', ')})` : '';
+      if (sess > 0) {
+       noticeFn?.(words(`${sess} sesi olahraga disinkronkan${dates}.`, `${sess} workout session(s) synced${dates}.`));
+      } else if (out.native?.exercise_perm_missing) {
+       noticeFn?.(words(`Izin "Olahraga / Exercise" di ${label} belum aktif. Ketuk tombol "Izin Health Connect" untuk mengaktifkannya.`, `Exercise permission in ${label} is not enabled. Tap "Health Permissions" to turn it on.`));
+      } else {
+       noticeFn?.(words(`0 sesi ditemukan di ${label} (7 hari terakhir). Pastikan izin tulis Strava aktif di Health Connect; untuk lari lama sebelum tersambung, gunakan Impor GPX.`, `0 sessions found in ${label} (last 7 days). Ensure Strava write access is enabled in Health Connect; for older runs before linking, use Import GPX.`));
+      }
      }
     } catch (e) {
      noticeFn?.(e?.message || words(`Gagal menyinkronkan ${label}.`, `Failed to sync ${label}.`));

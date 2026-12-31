@@ -8,7 +8,7 @@ import * as Manipulator from 'expo-image-manipulator';
 
 import {useVoice} from './voice';
 import {requestReminderPermission, syncScheduledReminder} from './reminders';
-import {getHealthStatus, syncHealthData} from './health';
+import {getHealthStatus, openHealthSettings, syncHealthData} from './health';
 
 const h = React.createElement;
 const configured = process.env.EXPO_PUBLIC_SERVER_URL || '';
@@ -146,6 +146,7 @@ function Journal() {
       } catch {}
       return;
     }
+    if (msg.action === 'open-health-settings') { await openHealthSettings(); return; }
     if (msg.action === 'health-status') {
       const st = await getHealthStatus(msg.language || language);
       emitHealth('vibefuel-health-status', {request: msg.request, ...st});

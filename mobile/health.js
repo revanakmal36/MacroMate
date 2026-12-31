@@ -313,11 +313,22 @@ async function syncAndroidHealthConnect(range, requestPermissions, en) {
     }
   } catch {}
 
-  // 6. Exercise Sessions (including Strava -> Health Connect runs/rides with Distance & ActiveCalories)
+  // 6. Exercise Sessions (scan last 7 days so Strava -> Health Connect runs/rides are never missed due to date boundary)
   const workouts = [];
-  let sessionKcalTotal = 0;
+  let sessionKcalToday = 0;
+  let exercisePermMissing = false;
   try {
-    const res = await hc.readRecords('ExerciseSession', {timeRangeFilter: filter});
+    if (typeof hc.getGrantedPermissions === 'function') {
+      const gp = await hc.getGrantedPermissions();
+      if (Array.isArray(gp) && !gp.some(p => p?.recordType === 'ExerciseSession')) {
+        exercisePermMissing = true;
+      }
+    }
+  } catch {}
+  const weekStartIso = new Date(range.start.getTime() - 6 * 86400000).toISOString();
+  const workoutFilter = {operator: 'between', startTime: weekStartIso, endTime: range.endIso};
+  try {
+    const res = await hc.readRecords('ExerciseSession', {timeRangeFilter: workoutFilter});
     const recs = Array.isArray(res?.records) ? res.records : (Array.isArray(res) ? res : []);
     for (const r of recs.slice(0, 20)) {
       const s = Date.parse(r.startTime);
@@ -374,7 +385,8 @@ async function syncAndroidHealthConnect(range, requestPermissions, en) {
           }
         } catch {}
       }
-      sessionKcalTotal += sessKcal;
+      const sessDate = localDateIso(new Date(s));
+      if (sessDate === range.date) sessionKcalToday += sessKcal;
 
       const originPkg = String(r.metadata?.dataOrigin || '').toLowerCase();
       const originTag = originPkg.includes('strava') ? 'Strava' : '';
@@ -384,7 +396,7 @@ async function syncAndroidHealthConnect(range, requestPermissions, en) {
       workouts.push({
         external_id: r.metadata?.id ? `hc-${r.metadata.id}` : undefined,
         activity_type: label.slice(0, 100),
-        logged_date: localDateIso(new Date(s)),
+        logged_date: sessDate,
         duration_min: durMin,
         active_kcal: sessKcal,
         distance_km,
@@ -393,10 +405,10 @@ async function syncAndroidHealthConnect(range, requestPermissions, en) {
     }
   } catch {}
 
-  // Prevent double-counting workout active_kcal inside daily steps/wearable active_kcal
+  // Prevent double-counting today's workout active_kcal inside daily steps/wearable active_kcal
   let nonSessionActiveKcal = active_kcal;
-  if (typeof nonSessionActiveKcal === 'number' && sessionKcalTotal > 0) {
-    nonSessionActiveKcal = Math.max(0, nonSessionActiveKcal - sessionKcalTotal);
+  if (typeof nonSessionActiveKcal === 'number' && sessionKcalToday > 0) {
+    nonSessionActiveKcal = Math.max(0, nonSessionActiveKcal - sessionKcalToday);
   }
 
   return {
@@ -409,6 +421,7 @@ async function syncAndroidHealthConnect(range, requestPermissions, en) {
     resting_hr,
     hrv_ms,
     workouts,
+    exercise_perm_missing: exercisePermMissing,
   };
 }
 
@@ -565,4 +578,16 @@ export async function syncHealthData({date, requestPermissions = true, language 
       error: String(err?.message || (en ? 'Health sync failed. Please try again.' : 'Sinkronisasi kesehatan gagal. Coba lagi.')),
     };
   }
+}
+
+export async function openHealthSettings() {
+  if (Platform.OS !== 'android') return false;
+  const hc = loadHealthConnect();
+  try {
+    if (hc && typeof hc.openHealthConnectSettings === 'function') {
+      await hc.openHealthConnectSettings();
+      return true;
+    }
+  } catch {}
+  return false;
 }
