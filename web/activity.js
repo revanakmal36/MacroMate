@@ -71,19 +71,21 @@ function callNativeHealth(action, payload = {}, timeoutMs = 15000){
  });
 }
 
-export async function syncNativeHealth(apiFn, day, {requestPermissions = true, language = 'id'} = {}){
+export async function syncNativeHealth(apiFn, day, {requestPermissions = true, language = 'id', mode = 'all'} = {}){
  if (!window.ReactNativeWebView || !apiFn) return {ok: false, reason: 'web'};
- const nativeRes = await callNativeHealth('health-sync', {date: day, requestPermissions, language}, requestPermissions ? 30000 : 12000);
+ const nativeRes = await callNativeHealth('health-sync', {date: day, requestPermissions, language, mode}, requestPermissions ? 30000 : 12000);
  if (!nativeRes?.ok) return nativeRes || {ok: false, reason: 'failed'};
+ const incSteps = mode !== 'workouts';
+ const incWorkouts = mode !== 'steps';
  const body = {
   source: nativeRes.source || 'health_connect',
   logged_date: nativeRes.logged_date || day,
-  steps: nativeRes.steps ?? null,
-  active_kcal: nativeRes.active_kcal ?? null,
-  sleep_hours: nativeRes.sleep_hours ?? null,
-  resting_hr: nativeRes.resting_hr ?? null,
-  hrv_ms: nativeRes.hrv_ms ?? null,
-  workouts: Array.isArray(nativeRes.workouts) ? nativeRes.workouts : [],
+  steps: incSteps ? (nativeRes.steps ?? null) : null,
+  active_kcal: incSteps ? (nativeRes.active_kcal ?? null) : null,
+  sleep_hours: incSteps ? (nativeRes.sleep_hours ?? null) : null,
+  resting_hr: incSteps ? (nativeRes.resting_hr ?? null) : null,
+  hrv_ms: incSteps ? (nativeRes.hrv_ms ?? null) : null,
+  workouts: incWorkouts && Array.isArray(nativeRes.workouts) ? nativeRes.workouts : [],
  };
  const res = await apiFn('/activities/sync-health', 'POST', body);
  if (res?.date) hydrateActivityFromBundle(res.date, res);
@@ -635,24 +637,10 @@ export function olahragaActivityHtml(day, words, bio){
       ? esc(wText)
       : words('Sinkronkan Health Connect / Apple Health atau impor file .GPX, .TCX, atau .JSON.', 'Sync Health Connect / Apple Health or import .GPX, .TCX, or .JSON files.')}</p>
      <div class="vf-sync-stack">
-      <div class="vf-sync-row">
-       <span id="vf-health-slot" class="vf-inline-slot" hidden></span>
-       <span id="vf-strava-slot" class="vf-inline-slot"></span>
-      </div>
+      <div class="vf-sync-row" id="vf-health-slot" hidden></div>
       <div class="vf-sync-row">
        <button type="button" class="ghost vf-gpx-btn" id="vf-sl-toggle">${words('Impor file GPX / TCX / JSON', 'Import GPX / TCX / JSON file')}</button>
       </div>
-     </div>
-     <div class="vf-sl-drawer" id="vf-strava-guide" hidden>
-      <div class="rowline" style="margin-bottom:6px">
-       <strong style="font-size:.82rem">${words('Aktifkan sinkronisasi Strava gratis', 'Enable free Strava sync')}</strong>
-       <button type="button" class="ghost" id="vf-strava-guide-close" style="padding:4px 10px;font-size:.76rem">${words('Tutup', 'Close')}</button>
-      </div>
-      <ol class="fine" style="margin:0 0 8px;padding-left:18px;line-height:1.5">
-       <li>${words('Buka', 'Open')} <a href="https://www.strava.com/settings/api" target="_blank" rel="noopener noreferrer">strava.com/settings/api ↗</a> ${words('dan buat aplikasi gratis (Callback Domain: macro-mate-chi.vercel.app).', 'and create a free app (Callback Domain: macro-mate-chi.vercel.app).')}</li>
-       <li>${words('Masukkan STRAVA_CLIENT_ID dan STRAVA_CLIENT_SECRET di Vercel Environment Variables, lalu redeploy.', 'Add STRAVA_CLIENT_ID and STRAVA_CLIENT_SECRET in Vercel Environment Variables, then redeploy.')}</li>
-       <li>${words('Setelah aktif, tombol Hubungkan Strava langsung menarik semua sesi lari/sepeda di Web & HP.', 'Once active, Connect Strava pulls all your runs/rides automatically on Web & Mobile.')}</li>
-      </ol>
      </div>
      <div class="vf-sl-drawer" id="vf-sl-drawer" hidden>
       <div class="rowline" style="margin-bottom:6px">
@@ -971,19 +959,15 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn, bio){
    const st = await callNativeHealth('health-status', {language: words('id', 'en')}, 4000);
    if (!root.isConnected || !st || st.provider === 'none') return;
    const label = st.label || (st.platform === 'ios' ? 'Apple Health' : 'Health Connect');
-   healthSlot.innerHTML = `<button type="button" class="btn" id="vf-health-sync-btn" style="padding:8px 13px;font-size:.82rem">${words('Sinkronkan', 'Sync')} ${esc(label)}</button>`;
+   healthSlot.innerHTML = `<button type="button" class="btn" id="vf-health-steps-btn" style="padding:8px 13px;font-size:.82rem">${words('Sinkronkan Langkah HP', 'Sync Phone Steps')}</button><button type="button" class="vf-strava-btn" id="vf-health-workouts-btn"><span class="vf-strava-dot" aria-hidden="true"></span>${words('Sinkronkan Sesi Strava / Olahraga', 'Sync Strava / Workout Sessions')}</button>`;
    healthSlot.hidden = false;
-   const hBtn = healthSlot.querySelector('#vf-health-sync-btn');
-   if (hBtn) hBtn.onclick = async () => {
-    if (!st.available && st.message) {
-     noticeFn?.(st.message);
-     return;
-    }
-    hBtn.disabled = true;
-    const prevTxt = hBtn.textContent;
-    hBtn.textContent = words('Menyinkronkan…', 'Syncing…');
+   const runMode = async (btn, mode) => {
+    if (!st.available && st.message) { noticeFn?.(st.message); return; }
+    btn.disabled = true;
+    const prevHtml = btn.innerHTML;
+    btn.textContent = words('Menyinkronkan…', 'Syncing…');
     try {
-     const out = await syncNativeHealth(apiFn, day, {requestPermissions: true, language: words('id', 'en')});
+     const out = await syncNativeHealth(apiFn, day, {requestPermissions: true, language: words('id', 'en'), mode});
      if (!out?.ok) {
       noticeFn?.(out?.error || words(`Gagal menyinkronkan ${label}.`, `Could not sync ${label}.`));
       return;
@@ -991,24 +975,33 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn, bio){
      latestBundle = out.res || null;
      renderWearable();
      renderHistory();
-     const bits = [];
-     if (out.native?.steps != null) {
-      const sKcal = out.res?.steps_kcal ?? calcStepsActiveKcal(out.native.steps, bio);
-      bits.push(`${fmt(out.native.steps)} ${words('langkah', 'steps')} (+${fmt(sKcal)} ${words('kkal aktif', 'active kcal')})`);
+     if (mode === 'steps') {
+      const bits = [];
+      if (out.native?.steps != null) {
+       const sKcal = out.res?.steps_kcal ?? calcStepsActiveKcal(out.native.steps, bio);
+       bits.push(`${fmt(out.native.steps)} ${words('langkah', 'steps')} (+${fmt(sKcal)} ${words('kkal aktif', 'active kcal')})`);
+      }
+      if (out.native?.sleep_hours != null) bits.push(`${words('tidur', 'sleep')} ${Number(out.native.sleep_hours).toFixed(1).replace('.', ',')} ${words('jam', 'h')}`);
+      noticeFn?.(bits.length
+       ? `${words('Langkah HP disinkronkan', 'Phone steps synced')}: ${bits.join(' · ')}.`
+       : `${words('Belum ada data langkah baru di', 'No new step data in')} ${label}.`);
+     } else {
+      const sess = (out.res?.synced || 0) + (out.res?.updated || 0);
+      noticeFn?.(sess > 0
+       ? words(`${sess} sesi olahraga (Strava / ${label}) berhasil disinkronkan.`, `${sess} workout session(s) (Strava / ${label}) synced.`)
+       : words(`Belum ada sesi olahraga hari ini di ${label}. Pastikan Strava Android sudah tersambung ke ${label} (hanya aktivitas baru setelah tersambung yang otomatis terkirim).`, `No workouts found today in ${label}. Make sure Strava Android is linked to ${label} (only new workouts recorded after linking sync automatically).`));
      }
-     if (out.native?.sleep_hours != null) bits.push(`${words('tidur', 'sleep')} ${Number(out.native.sleep_hours).toFixed(1).replace('.', ',')} ${words('jam', 'h')}`);
-     const sess = (out.res?.synced || 0) + (out.res?.updated || 0);
-     if (sess > 0) bits.push(`${sess} ${words('sesi', 'session(s)')}`);
-     noticeFn?.(bits.length
-      ? `${label} ${words('disinkronkan', 'synced')}: ${bits.join(' · ')}.`
-      : `${label} ${words('disinkronkan untuk hari ini.', 'synced for today.')}`);
     } catch (e) {
      noticeFn?.(e?.message || words(`Gagal menyinkronkan ${label}.`, `Failed to sync ${label}.`));
     } finally {
-     hBtn.disabled = false;
-     hBtn.textContent = prevTxt;
+     btn.disabled = false;
+     btn.innerHTML = prevHtml;
     }
    };
+   const stepsBtn = healthSlot.querySelector('#vf-health-steps-btn');
+   const woBtn = healthSlot.querySelector('#vf-health-workouts-btn');
+   if (stepsBtn) stepsBtn.onclick = () => runMode(stepsBtn, 'steps');
+   if (woBtn) woBtn.onclick = () => runMode(woBtn, 'workouts');
   })();
  }
 
@@ -1065,13 +1058,8 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn, bio){
     }
    };
   } else {
-   stravaSlot.innerHTML = `<button type="button" class="vf-strava-btn" id="vf-strava-setup-btn"><span class="vf-strava-dot" aria-hidden="true"></span>${words('Hubungkan Strava', 'Connect Strava')}</button>`;
-   stravaSlot.hidden = false;
-   const guide = root.querySelector('#vf-strava-guide');
-   const guideClose = root.querySelector('#vf-strava-guide-close');
-   const setupBtn = stravaSlot.querySelector('#vf-strava-setup-btn');
-   if (setupBtn && guide) setupBtn.onclick = () => { guide.hidden = !guide.hidden; };
-   if (guideClose && guide) guideClose.onclick = () => { guide.hidden = true; };
+   stravaSlot.innerHTML = '';
+   stravaSlot.hidden = true;
   }
  };
 
