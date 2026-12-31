@@ -982,7 +982,7 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn, bio){
    const st = await callNativeHealth('health-status', {language: words('id', 'en')}, 4000);
    if (!root.isConnected || !st || st.provider === 'none') return;
    const label = st.label || (st.platform === 'ios' ? 'Apple Health' : 'Health Connect');
-   if (cloudRefreshBtn) cloudRefreshBtn.hidden = true;
+   if (cloudRefreshBtn) { cloudRefreshBtn.hidden = true; cloudRefreshBtn.style.display = 'none'; }
    if (slToggle) {
     slToggle.className = 'ghost vf-gpx-btn';
     slToggle.textContent = words('Impor file GPX / TCX / JSON', 'Import GPX / TCX / JSON file');
