@@ -833,6 +833,7 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn, bio){
      const fd = new FormData();
      fd.append('file', f);
      fd.append('logged_date', day);
+     fd.append('tz_offset_min', String(-new Date().getTimezoneOffset()));
      const res = await apiFn('/activities/import-file', 'POST', fd);
      if (res?.date) hydrateActivityFromBundle(res.date, res);
      const cur = res?.date === day ? res : await apiFn(`/activities?date=${encodeURIComponent(day)}`);

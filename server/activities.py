@@ -7,7 +7,7 @@ import json
 import math
 import re
 import xml.etree.ElementTree as ET
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
@@ -88,10 +88,22 @@ def _parse_duration_min(val: Any) -> float | None:
     return round(num / 60.0, 1) if num > 300 else round(num, 1)
 
 
-def _normalize_date(val: Any, fallback: str) -> str:
+
+def _resolve_tz(tz_offset_min: int | None = None) -> timezone:
+    if tz_offset_min is not None:
+        clamped = max(-720, min(840, int(tz_offset_min)))
+        return timezone(timedelta(minutes=clamped))
+    return timezone(timedelta(hours=7))  # Default WIB (Asia/Jakarta, UTC+7)
+
+def _normalize_date(val: Any, fallback: str, local_tz: timezone | None = None) -> str:
     if not val:
         return fallback
     s = str(val).strip()
+    # If full ISO timestamp with time + tz/Z, convert to local timezone first so morning WIB runs don't shift to yesterday UTC
+    if "T" in s and (s.endswith("Z") or re.search(r"[+-]\d{2}:?\d{2}$", s)):
+        dt = _parse_iso_ts(s)
+        if dt is not None:
+            return dt.astimezone(local_tz or _resolve_tz()).strftime("%Y-%m-%d")
     m = re.search(r"(\d{4}-\d{2}-\d{2})", s)
     if m:
         try:
@@ -601,7 +613,7 @@ def _assert_safe_upload(raw: bytes, kind: str) -> None:
             raise HTTPException(413, "Ukuran file JSON maksimal 2 MB.")
 
 
-def parse_gpx_bytes(raw: bytes, fallback_date: str, weight_kg: float = 68.0) -> dict:
+def parse_gpx_bytes(raw: bytes, fallback_date: str, weight_kg: float = 68.0, local_tz: timezone | None = None) -> dict:
     _assert_safe_upload(raw, "xml")
     try:
         root_el = ET.fromstring(raw)
@@ -678,7 +690,7 @@ def parse_gpx_bytes(raw: bytes, fallback_date: str, weight_kg: float = 68.0) -> 
 
     sport_label, met = _sport_met(sport_raw or name)
     title = name or sport_label
-    logged_date = first_ts.astimezone(timezone.utc).strftime("%Y-%m-%d") if first_ts else fallback_date
+    logged_date = first_ts.astimezone(local_tz or _resolve_tz()).strftime("%Y-%m-%d") if first_ts else fallback_date
     kcal = round(max(1.0, met * weight_kg * (dur_min / 60.0)), 1)
     avg_hr = round(sum(hrs) / len(hrs), 1) if hrs else None
     cad_avg = round(sum(cads) / len(cads), 1) if cads else None
@@ -718,7 +730,7 @@ def parse_gpx_bytes(raw: bytes, fallback_date: str, weight_kg: float = 68.0) -> 
     }
 
 
-def parse_tcx_bytes(raw: bytes, fallback_date: str, weight_kg: float = 68.0) -> dict:
+def parse_tcx_bytes(raw: bytes, fallback_date: str, weight_kg: float = 68.0, local_tz: timezone | None = None) -> dict:
     _assert_safe_upload(raw, "xml")
     try:
         root_el = ET.fromstring(raw)
@@ -779,7 +791,7 @@ def parse_tcx_bytes(raw: bytes, fallback_date: str, weight_kg: float = 68.0) -> 
     dur_min = round(max(1.0, total_sec / 60.0), 1) if total_sec > 0 else 30.0
     dist_km = round(total_dist_m / 1000.0, 2) if total_dist_m > 0 else None
     kcal = round(total_kcal, 1) if total_kcal > 0 else round(max(1.0, met * weight_kg * (dur_min / 60.0)), 1)
-    logged_date = _normalize_date(start_id, fallback_date)
+    logged_date = _normalize_date(start_id, fallback_date, local_tz=local_tz)
     avg_hr = round(sum(hrs) / len(hrs), 1) if hrs else None
     cad_avg = round(sum(cads) / len(cads), 1) if cads else None
     if cad_avg is not None and sport_label == "Lari" and cad_avg < 115:
@@ -822,6 +834,7 @@ def parse_tcx_bytes(raw: bytes, fallback_date: str, weight_kg: float = 68.0) -> 
 async def import_activity_file(
     file: UploadFile = File(...),
     logged_date: str | None = Form(None),
+    tz_offset_min: int | None = Form(None),
     user=Depends(auth.current),
 ):
     raw = await file.read(10_000_001)
@@ -841,9 +854,9 @@ async def import_activity_file(
     with db(True) as c:
         weight_kg = _user_weight_kg(c, user)
         if fname.endswith(".tcx") or b"TrainingCenterDatabase" in raw[:800]:
-            act = parse_tcx_bytes(raw, fallback, weight_kg)
+            act = parse_tcx_bytes(raw, fallback, weight_kg, local_tz=_resolve_tz(tz_offset_min))
         elif fname.endswith(".gpx") or b"<gpx" in raw[:800].lower():
-            act = parse_gpx_bytes(raw, fallback, weight_kg)
+            act = parse_gpx_bytes(raw, fallback, weight_kg, local_tz=_resolve_tz(tz_offset_min))
         else:
             raise HTTPException(422, "Format file belum didukung. Gunakan file .GPX, .TCX, atau .JSON StrideLab.")
 
