@@ -13,6 +13,8 @@ REFERENCES = [
  ("Pontzer et al. (2021)", "Pengeluaran energi sepanjang usia", "10.1126/science.abe5017"),
  ("Hall et al. (2011), The Lancet", "Keseimbangan energi dan perubahan berat badan dari waktu ke waktu", "10.1016/S0140-6736(11)60812-X"),
  ("Boushey et al. (2017), Proceedings of the Nutrition Society", "Identifikasi makanan dan estimasi porsi menggunakan foto", "10.1017/S0029665116002913"),
+ ("Herrmann et al. (2024), Journal of Sport and Health Science", "2024 Adult Compendium of Physical Activities (nilai MET aktivitas fisik dewasa)", "10.1016/j.jshs.2023.10.010"),
+ ("Garber et al. (2011), Medicine & Science in Sports & Exercise (ACSM)", "Standar ACSM kuantitas, kualitas, dan pengeluaran energi latihan fisik dewasa", "10.1249/MSS.0b013e318213fefb"),
 ]
 NUTRIENTS = ("calories", "carbs_g", "protein_g", "fat_g")
 

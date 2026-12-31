@@ -171,7 +171,8 @@ ATURAN KULINER & AKURASI PENTING (WAJIB DIPATUHI):
 7. NUTRISI PER 100 g: Isi `per_100g` dengan estimasi akurat sesuai kondisi matang/berbumbu saat disajikan: `calories`, `carbs_g`, `protein_g`, `fat_g`, `fiber_g`, serta lengkapi mikronutrisi (`sugar_g`, `sodium_mg`, `magnesium_mg`, `potassium_mg`, `calcium_mg`, `iron_mg`, `vitamin_d_mcg`, `vitamin_c_mg`, `vitamin_b12_mcg`).
 8. `search_en`: istilah Inggris singkat yang mencerminkan kondisi matang (mis. "braised seasoned tofu", "boiled quail eggs", "stir fried mustard greens", "steamed white rice" — JANGAN tulis "raw tofu").
 9. MINUMAN: Berlaku juga untuk minuman (kopi, teh, susu, jus, boba): berat cairan dalam gram (1 ml ≈ 1 g).
-10. KOORDINAT PIN: Isi `x` dan `y` (10 sampai 90) sebagai titik pusat setiap bahan pada foto (x=0 kiri ke 100 kanan, y=0 atas ke 100 bawah)."""
+10. KOORDINAT PIN: Isi `x` dan `y` (10 sampai 90) sebagai titik pusat setiap bahan pada foto (x=0 kiri ke 100 kanan, y=0 atas ke 100 bawah).
+11. BUMBU, SAUS, TOPPING & BAHAN HARIAN YANG TERLIHAT: Jika jelas terlihat di foto, pisahkan dan estimasi dengan kalibrasi sendok makan/teh — mis. Madu (1 sdm ≈ 21 g), Selai kacang (1 sdm ≈ 16 g), Kecap manis (1 sdm ≈ 15 g), Saus sambal/tomat (1 sdm ≈ 15 g), Kuah santan kental (3 sdm ≈ 45 g), Keju cheddar parut (1 sdm ≈ 15 g), Chia seed/granola (1 sdm ≈ 12 g), Kurma kering (1 butir ≈ 8 g). Tetap JANGAN mengarang bumbu atau minyak jika tidak terlihat secara visual."""
 
 
 def _strip_json_fences(text: str) -> str:

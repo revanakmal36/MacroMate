@@ -134,6 +134,7 @@ _MICROS_MIGRATED = False
 _V53_MIGRATED = False
 _V54_MIGRATED = False
 _V55_MIGRATED = False
+_V58_MIGRATED = False
 
 
 def _ensure_v55_schema(c):
@@ -251,6 +252,55 @@ def _ensure_v53_schema(c):
     _V53_MIGRATED = True
 
 
+
+_V58_BASE_FOODS = (
+    # id, name, source, source_ref, kcal, carbs, prot, fat, fiber, sugar, sodium, mg, k, ca, fe, vitd, vitc, vitb12
+    ("ID-MADU-MR", "Madu murni", "usda", "USDA-19296", 304.0, 82.4, 0.3, 0.0, 0.2, 82.1, 4.0, 2.0, 52.0, 6.0, 0.42, 0.0, 0.5, 0.0),
+    ("ID-KURMA-KR", "Kurma kering (Medjool)", "usda", "USDA-09421", 277.0, 75.0, 1.8, 0.2, 6.7, 66.5, 1.0, 54.0, 696.0, 64.0, 0.9, 0.0, 0.0, 0.0),
+    ("ID-SELAI-KC", "Selai kacang (peanut butter)", "usda", "USDA-16098", 588.0, 20.0, 25.1, 50.4, 6.0, 9.2, 429.0, 154.0, 649.0, 43.0, 1.9, 0.0, 0.0, 0.0),
+    ("ID-MNYK-ZT", "Minyak zaitun (olive oil)", "usda", "USDA-04053", 884.0, 0.0, 0.0, 100.0, 0.0, 0.0, 2.0, 0.0, 1.0, 1.0, 0.56, 0.0, 0.0, 0.0),
+    ("ID-MNYK-KL", "Minyak kelapa", "usda", "USDA-04047", 862.0, 0.0, 0.0, 100.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.04, 0.0, 0.0, 0.0),
+    ("ID-MENTEGA", "Mentega (butter)", "usda", "USDA-01001", 717.0, 0.1, 0.9, 81.1, 0.0, 0.1, 643.0, 2.0, 24.0, 24.0, 0.02, 0.0, 0.0, 0.17),
+    ("ID-SANTAN-KT", "Santan kental", "usda", "USDA-12117", 230.0, 5.5, 2.3, 23.8, 2.2, 3.3, 15.0, 37.0, 263.0, 16.0, 1.64, 0.0, 2.8, 0.0),
+    ("ID-SANTAN-CR", "Santan cair", "tkpi_kemenkes", "TKPI-SANTAN", 122.0, 3.0, 1.2, 12.0, 1.0, 1.8, 12.0, 20.0, 145.0, 10.0, 0.8, 0.0, 1.5, 0.0),
+    ("ID-KECAP-MN", "Kecap manis", "tkpi_kemenkes", "TKPI-KECAP", 220.0, 50.0, 5.0, 0.2, 0.5, 42.0, 2800.0, 25.0, 180.0, 28.0, 1.5, 0.0, 0.0, 0.0),
+    ("ID-SAUS-SBL", "Saus sambal", "tkpi_kemenkes", "TKPI-SAMBAL", 98.0, 22.0, 1.5, 0.5, 1.2, 16.0, 1450.0, 10.0, 190.0, 14.0, 0.6, 0.0, 12.0, 0.0),
+    ("ID-SAUS-TMT", "Saus tomat", "usda", "USDA-11935", 112.0, 27.4, 1.0, 0.1, 0.3, 21.3, 907.0, 13.0, 315.0, 15.0, 0.36, 0.0, 4.1, 0.0),
+    ("ID-GULA-ARN", "Gula aren / gula merah", "tkpi_kemenkes", "TKPI-GULAAREN", 368.0, 92.0, 0.0, 0.0, 0.0, 86.0, 24.0, 18.0, 240.0, 75.0, 2.0, 0.0, 0.0, 0.0),
+    ("ID-GULA-PSR", "Gula pasir", "usda", "USDA-19335", 387.0, 100.0, 0.0, 0.0, 0.0, 99.8, 1.0, 0.0, 2.0, 1.0, 0.05, 0.0, 0.0, 0.0),
+    ("ID-KOPI-HTM", "Kopi hitam tanpa gula (seduh)", "usda", "USDA-14209", 2.0, 0.0, 0.3, 0.0, 0.0, 0.0, 2.0, 3.0, 49.0, 2.0, 0.01, 0.0, 0.0, 0.0),
+    ("ID-TEH-TWR", "Teh tawar (seduh)", "usda", "USDA-14355", 1.0, 0.3, 0.0, 0.0, 0.0, 0.0, 3.0, 3.0, 37.0, 0.0, 0.02, 0.0, 0.0, 0.0),
+    ("ID-SUSU-OAT", "Susu oat tanpa gula", "usda", "USDA-OATMILK", 43.0, 6.7, 1.0, 1.5, 0.8, 2.0, 42.0, 10.0, 130.0, 120.0, 0.3, 1.0, 0.0, 0.5),
+    ("ID-SUSU-ALM", "Susu almond tanpa gula", "usda", "USDA-14091", 15.0, 0.6, 0.6, 1.1, 0.4, 0.0, 68.0, 7.0, 67.0, 184.0, 0.3, 1.0, 0.0, 0.0),
+    ("ID-CHIA-SD", "Chia seed", "usda", "USDA-12006", 486.0, 42.1, 16.5, 30.7, 34.4, 0.0, 16.0, 335.0, 407.0, 631.0, 7.72, 0.0, 1.6, 0.0),
+    ("ID-KEJU-CHD", "Keju cheddar", "usda", "USDA-01009", 403.0, 1.3, 24.9, 33.1, 0.0, 0.5, 621.0, 28.0, 98.0, 721.0, 0.68, 0.6, 0.0, 0.83),
+    ("ID-YOG-GRK", "Yogurt Greek plain", "usda", "USDA-01256", 59.0, 3.6, 10.2, 0.4, 0.0, 3.2, 36.0, 11.0, 141.0, 110.0, 0.07, 0.0, 0.0, 0.75),
+)
+
+
+def _ensure_v58_schema(c):
+    global _V58_MIGRATED
+    if _V58_MIGRATED:
+        return
+    if PG:
+        c.run("ALTER TABLE daily_wearable_metrics ADD COLUMN IF NOT EXISTS active_kcal REAL")
+    else:
+        existing = {col["name"] for col in c.all("PRAGMA table_info(daily_wearable_metrics)")}
+        if "active_kcal" not in existing:
+            c.run("ALTER TABLE daily_wearable_metrics ADD COLUMN active_kcal REAL")
+    for r in _V58_BASE_FOODS:
+        c.run(
+            """INSERT INTO foods(
+                id,name,source,source_ref,calories,carbs_g,protein_g,fat_g,fiber_g,
+                sugar_g,sodium_mg,magnesium_mg,potassium_mg,calcium_mg,iron_mg,
+                vitamin_d_mcg,vitamin_c_mg,vitamin_b12_mcg
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(id) DO NOTHING""",
+            r,
+        )
+    _V58_MIGRATED = True
+
+
 def _ensure_micro_columns(c):
     global _MICROS_MIGRATED
     if _MICROS_MIGRATED:
@@ -272,13 +322,21 @@ def init():
     # Fast path on Vercel serverless: skip heavy seeding/dedupe if Neon DB is already initialized.
     if IS_VERCEL and PG:
         try:
-            with db(not (_MICROS_MIGRATED and _V53_MIGRATED and _V54_MIGRATED and _V55_MIGRATED)) as c:
+            global _MICROS_MIGRATED, _V53_MIGRATED, _V54_MIGRATED, _V55_MIGRATED, _V58_MIGRATED
+            if _V58_MIGRATED:
+                return
+            with db(True) as c:
+                sentinel = c.one("SELECT id FROM foods WHERE id='ID-MADU-MR'")
+                if sentinel:
+                    _MICROS_MIGRATED = _V53_MIGRATED = _V54_MIGRATED = _V55_MIGRATED = _V58_MIGRATED = True
+                    return
                 row = c.one("SELECT COUNT(*) AS n FROM foods")
                 if row and int(row["n"]) >= 100:
                     _ensure_micro_columns(c)
                     _ensure_v53_schema(c)
                     _ensure_v54_schema(c)
                     _ensure_v55_schema(c)
+                    _ensure_v58_schema(c)
                     return
         except Exception:
             pass
@@ -307,6 +365,7 @@ def init():
         _ensure_v53_schema(c)
         _ensure_v54_schema(c)
         _ensure_v55_schema(c)
+        _ensure_v58_schema(c)
 
         # Optional PostgreSQL trigram index for faster typo-tolerant food search.
         if PG:

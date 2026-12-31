@@ -129,6 +129,26 @@ def _serialize_row(r: dict) -> dict:
     }
 
 
+def _user_bio_metrics(c, user_id: str) -> tuple[float, float]:
+    row = c.one(
+        """SELECT b.weight_kg, b.height_cm FROM user_biometrics b JOIN daily_targets t
+           ON t.biometric_id=b.id WHERE t.user_id=? AND t.is_active=1""",
+        (user_id,),
+    )
+    w = float(row["weight_kg"]) if row and row.get("weight_kg") else 68.0
+    h = float(row["height_cm"]) if row and row.get("height_cm") else 170.0
+    return w, h
+
+
+def _calc_steps_active_kcal(steps: int | None, weight_kg: float, height_cm: float) -> int:
+    if not steps or steps <= 0:
+        return 0
+    stride_m = (height_cm / 100.0) * 0.414
+    dist_km = (steps * stride_m) / 1000.0
+    walk_min = (dist_km * 1000.0) / (1.34 * 60.0)
+    return max(0, round(((3.5 - 1.0) * 3.5 * weight_kg / 200.0) * walk_min))
+
+
 def get_day_activity_summary(c, user_id: str, d_str: str) -> dict:
     rows = c.all(
         """SELECT * FROM activity_logs
@@ -138,13 +158,25 @@ def get_day_activity_summary(c, user_id: str, d_str: str) -> dict:
     )
     items = [_serialize_row(r) for r in rows]
     wearable = c.one(
-        """SELECT steps, steps_source, recovery_pct, strain, hrv_ms, sleep_pct, sleep_hours, resting_hr, source, updated_at
+        """SELECT steps, steps_source, active_kcal, recovery_pct, strain, hrv_ms, sleep_pct, sleep_hours, resting_hr, source, updated_at
            FROM daily_wearable_metrics WHERE user_id=? AND logged_date=?""",
         (user_id, d_str),
     )
-    total_kcal = sum(int(i["kcal"]) for i in items)
+    weight_kg, height_cm = _user_bio_metrics(c, user_id)
+    activity_kcal = sum(int(i["kcal"]) for i in items)
+    steps_kcal = 0
+    if wearable:
+        if wearable.get("active_kcal") is not None and float(wearable["active_kcal"]) > 0:
+            steps_kcal = round(float(wearable["active_kcal"]))
+        elif wearable.get("steps"):
+            steps_kcal = _calc_steps_active_kcal(int(wearable["steps"]), weight_kg, height_cm)
+        wearable = dict(wearable)
+        wearable["steps_kcal"] = steps_kcal
+    total_kcal = activity_kcal + steps_kcal
     return {
         "date": d_str,
+        "activity_kcal": activity_kcal,
+        "steps_kcal": steps_kcal,
         "total_kcal": total_kcal,
         "sessions": len(items),
         "items": items,
@@ -153,7 +185,7 @@ def get_day_activity_summary(c, user_id: str, d_str: str) -> dict:
 
 
 def _upsert_wearable(c, user_id: str, d_str: str, data: dict, source: str):
-    keys = ("steps", "steps_source", "recovery_pct", "strain", "hrv_ms", "sleep_pct", "sleep_hours", "resting_hr")
+    keys = ("steps", "steps_source", "active_kcal", "recovery_pct", "strain", "hrv_ms", "sleep_pct", "sleep_hours", "resting_hr")
     if not any(data.get(k) is not None for k in keys):
         return
     existing = c.one(
@@ -165,11 +197,12 @@ def _upsert_wearable(c, user_id: str, d_str: str, data: dict, source: str):
         merged[k] = data.get(k) if data.get(k) is not None else (existing.get(k) if existing else None)
     c.run(
         """INSERT INTO daily_wearable_metrics(
-               user_id, logged_date, steps, steps_source, recovery_pct, strain, hrv_ms, sleep_pct, sleep_hours, resting_hr, source
-           ) VALUES(?,?,?,?,?,?,?,?,?,?,?)
+               user_id, logged_date, steps, steps_source, active_kcal, recovery_pct, strain, hrv_ms, sleep_pct, sleep_hours, resting_hr, source
+           ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
            ON CONFLICT(user_id, logged_date) DO UPDATE SET
                steps=excluded.steps,
                steps_source=excluded.steps_source,
+               active_kcal=excluded.active_kcal,
                recovery_pct=excluded.recovery_pct,
                strain=excluded.strain,
                hrv_ms=excluded.hrv_ms,
@@ -183,6 +216,7 @@ def _upsert_wearable(c, user_id: str, d_str: str, data: dict, source: str):
             d_str,
             merged["steps"],
             merged["steps_source"],
+            merged["active_kcal"],
             merged["recovery_pct"],
             merged["strain"],
             merged["hrv_ms"],
@@ -894,6 +928,7 @@ def sync_native_health(body: HealthSyncPayload, user=Depends(auth.current)):
         wearable_data = {
             "steps": body.steps,
             "steps_source": source if body.steps is not None else None,
+            "active_kcal": None if body.active_kcal is None else round(float(body.active_kcal), 1),
             "sleep_hours": None if body.sleep_hours is None else round(float(body.sleep_hours), 2),
             "sleep_pct": None if body.sleep_pct is None else round(float(body.sleep_pct), 1),
             "resting_hr": None if body.resting_hr is None else round(float(body.resting_hr), 1),

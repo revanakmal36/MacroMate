@@ -1,6 +1,6 @@
-import {microDisclosureHtml,bindMicroDisclosure,hydrationOpsiCHtml,journalActivitySummaryHtml,olahragaActivityHtml,bindOlahragaActivity,getDayBurn,getIncludeBurn,setIncludeBurn,pushWaterLog,popWaterLog,hydrateActivityFromBundle,migrateLocalActivitiesOnce,autoSyncNativeHealth} from './activity.js?v=v5-7-2';
-import './tanya-gizi.js?v=v5-7-2';
-import {tr,words,lang,locale,isRtl,setLanguage} from './language.js?v=v5-7-2';
+import {microDisclosureHtml,bindMicroDisclosure,hydrationOpsiCHtml,journalActivitySummaryHtml,olahragaActivityHtml,bindOlahragaActivity,getDayBurn,getIncludeBurn,setIncludeBurn,pushWaterLog,popWaterLog,hydrateActivityFromBundle,migrateLocalActivitiesOnce,autoSyncNativeHealth} from './activity.js?v=v5-8-0';
+import './tanya-gizi.js?v=v5-8-0';
+import {tr,words,lang,locale,isRtl,setLanguage} from './language.js?v=v5-8-0';
 import {$,esc,fmt,nutrientText,today,defaultMealType,meals,sources,field,select,session,setSession,api,modal,close,notice,submit,dateText,cacheGet,cacheSet,cacheClearAll} from './core.js?v=v4-3';
 import {openLog,reviewDraft,setScanProvider,prefetchCatalog,setRecentFoods} from './log.js?v=v4-3';
 import {plannerScreen} from './planner.js?v=v4-3';
@@ -197,7 +197,7 @@ function workoutScreen(){
  };
  const selectedGoal=workoutState.goal||profile?.biometrics?.goal_type||'maintain';
  root.innerHTML=`<article class="planner"><div class="top"><div><p class="eyebrow">${words('Panduan aktivitas & tutorial','Activity & tutorial guide')}</p><h1>${words('Rekomendasi olahraga','Workout guide')}</h1></div></div>
- ${olahragaActivityHtml(day,words)}
+ ${olahragaActivityHtml(day,words,profile?.biometrics)}
  <form class="card planner-form" id="workout-form"><div class="workout-controls">
   ${select(words('Pilih tujuan olahraga','Choose your workout goal'),'goal',goalOptions,selectedGoal)}
   <label class="field">${words('Filter gerakan (opsional)','Filter movement (optional)')}<input name="q" value="${esc(workoutState.q)}" placeholder="${words('Misal: squat, perut, punggung, lari','E.g.: squat, core, back, jog')}"></label>
@@ -205,7 +205,7 @@ function workoutScreen(){
  </div><p class="fine">${words('Pilih tujuan olahraga di atas untuk melihat program latihan, daftar gerakan, tutorial langkah demi langkah, serta tautan panduan Google dan YouTube.','Pick a workout goal above to get tailored sessions, exercise lists, step-by-step tutorials, plus Google and YouTube links.')}</p></form>
  <div id="workout-result"></div></article>`;
 
- bindOlahragaActivity(root,day,words,api,notice);
+ bindOlahragaActivity(root,day,words,api,notice,profile?.biometrics);
  async function loadWorkouts(goal,q){
   const box=$('#workout-result');
   box.innerHTML=`<p class="sub">${words('Menyusun rekomendasi olahraga…','Loading workout recommendations…')}</p>`;
@@ -414,7 +414,7 @@ function dash(data, water, weekly, weight, extra={}){
  const lastWaterId=water?.entries?.[0]?.id||'';
  const curW=weight?.current_weight_kg, tgtW=weight?.target_weight_kg, diffW=weight?.delta_to_target_kg;
  const _vfAct=extra.activity||curBundle?.activity;if(_vfAct)hydrateActivityFromBundle(day,_vfAct);
- const _vfBurn=getIncludeBurn()?getDayBurn(day,_vfAct):0;
+ const _vfBurn=getIncludeBurn()?getDayBurn(day,_vfAct,profile?.biometrics):0;
  const _vfGoal=goal!=null?goal+_vfBurn:null;
  const rem=_vfGoal!=null?Math.abs(_vfGoal-cal):0;
  const over=_vfGoal!=null&&cal>_vfGoal;
@@ -429,7 +429,7 @@ function dash(data, water, weekly, weight, extra={}){
     <div class="hero-sub-row">
      <div class="mini-stat"><span>${words('Dikonsumsi','Eaten')}</span><strong class="num">${fmt(cal)} ${tr("kkal")}</strong></div>
      <div class="mini-stat"><span>${words('Target harian','Daily goal')}</span><strong class="num">${goal!=null?fmt(goal)+' '+tr("kkal"):'—'}</strong></div>
-     <div class="mini-stat"><span style="color:var(--burn,#ea580c)">${words('Aktivitas tercatat','Logged activity')}</span><strong class="num" style="color:var(--burn,#ea580c)">${fmt(getDayBurn(day,_vfAct))} ${tr("kkal")}</strong></div>
+     <div class="mini-stat"><span style="color:var(--burn,#ea580c)">${words('Aktivitas tercatat','Logged activity')}</span><strong class="num" style="color:var(--burn,#ea580c)">${fmt(getDayBurn(day,_vfAct,profile?.biometrics))} ${tr("kkal")}</strong></div>
     </div>
    </div>
    <div class="ring-wrap" aria-label="${pc}%">
@@ -460,7 +460,7 @@ function dash(data, water, weekly, weight, extra={}){
   </div>
   <div class="vf-bento-r2">
    ${hydrationOpsiCHtml(day,water,lastWaterId,words,IC.plus)}
-   ${journalActivitySummaryHtml(day,words,_vfAct)}
+   ${journalActivitySummaryHtml(day,words,_vfAct,profile?.biometrics)}
    <section class="card fasting-card" id="fasting-card"></section>
   </div>
   <div class="vf-bento-r3">
@@ -710,7 +710,14 @@ function handleResume(){
 window.addEventListener('hashchange',()=>{close();render()});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')handleResume()});
 window.addEventListener('macromate-resume',handleResume);
+let _vfWebReadySent=false;
+function notifyWebReady(){
+ if(_vfWebReadySent)return;
+ _vfWebReadySent=true;
+ try{window.ReactNativeWebView?.postMessage(JSON.stringify({action:'web-ready'}));}catch{}
+}
 render();
+requestAnimationFrame(()=>notifyWebReady());
 
 let syncing=false;
 setInterval(async()=>{

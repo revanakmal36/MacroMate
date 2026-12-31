@@ -1,4 +1,4 @@
-// VibeFuel v5.4 — Cloud-Synced Activity Logs (Neon PG), Wearable Readouts, StrideLab Bridge & Hydration Opsi C
+// VibeFuel v5.8.0 — Scientific Active Burn (2024 Adult Compendium + ACSM), Cloud-Synced Activity & Health Connect
 
 const ACT_KEY = 'macromate-activities-v1';
 const WEAR_KEY = 'macromate-wearable-v1';
@@ -8,6 +8,41 @@ const MIGRATED_KEY = 'macromate-act-migrated-v54';
 const HEALTH_LINKED_KEY = 'macromate-health-linked-v1';
 const HEALTH_LAST_SYNC_KEY = 'macromate-health-last-sync-v1';
 let _healthReqSeq = 0;
+
+// 2024 Adult Compendium of Physical Activities (Herrmann et al., JSHS 2024, DOI: 10.1016/j.jshs.2023.10.010)
+const COMPENDIUM_METS = {
+ 'Home workout': {light: 2.8, moderate: 3.8, vigorous: 7.5, code: '02022', builder: true},
+ 'Latihan beban': {light: 3.5, moderate: 5.0, vigorous: 6.0, code: '02052', builder: true},
+ 'HIIT / Sirkuit': {light: 6.5, moderate: 8.0, vigorous: 11.0, code: '02214', builder: true},
+ 'Lari': {light: 7.0, moderate: 9.8, vigorous: 11.8, code: '12050', builder: false},
+ 'Jalan cepat': {light: 3.5, moderate: 4.8, vigorous: 5.5, code: '17200', builder: false},
+ 'Bersepeda': {light: 4.0, moderate: 7.0, vigorous: 10.0, code: '01020', builder: false},
+ 'Futsal / Basket': {light: 6.0, moderate: 8.0, vigorous: 9.3, code: '15055', builder: false},
+ 'Renang': {light: 5.8, moderate: 7.0, vigorous: 9.8, code: '18240', builder: false},
+ 'Yoga / Stretching': {light: 2.3, moderate: 2.7, vigorous: 4.0, code: '02150', builder: false},
+ 'Lainnya': {light: 3.3, moderate: 4.5, vigorous: 6.5, code: '02056', builder: false},
+};
+
+// Movement-specific Compendium MET lookup (calisthenics & resistance)
+const MOVE_MET_RULES = [
+ {re: /burpee|mountain\s*climb|jumping\s*jack|jump\s*squat|hiit|sprint|box\s*jump/i, met: 8.0},
+ {re: /kettlebell|clean|snatch|thruster/i, met: 9.0},
+ {re: /deadlift|squat|lunge|leg\s*press|bulgarian|hip\s*thrust/i, met: 5.5},
+ {re: /pull[\s-]*up|chin[\s-]*up|dip|row|bench\s*press|overhead|shoulder\s*press|push[\s-]*up/i, met: 4.8},
+ {re: /plank|crunch|sit[\s-]*up|russian\s*twist|leg\s*raise|core|ab/i, met: 3.8},
+ {re: /curl|tricep|lateral\s*raise|calf|fly|extension/i, met: 3.5},
+];
+
+const QUICK_MOVES = [
+ {name: 'Push-up', sets: 3, reps: '12 rep', weight: 0},
+ {name: 'Squat', sets: 4, reps: '15 rep', weight: 0},
+ {name: 'Plank', sets: 3, reps: '45 dtk', weight: 0},
+ {name: 'Lunges', sets: 3, reps: '12 rep', weight: 0},
+ {name: 'Burpee', sets: 3, reps: '10 rep', weight: 0},
+ {name: 'Dumbbell Row', sets: 3, reps: '12 rep', weight: 10},
+ {name: 'Bench Press', sets: 4, reps: '10 rep', weight: 30},
+ {name: 'Deadlift', sets: 4, reps: '8 rep', weight: 40},
+];
 
 function callNativeHealth(action, payload = {}, timeoutMs = 15000){
  return new Promise(resolve => {
@@ -71,10 +106,84 @@ export async function autoSyncNativeHealth(apiFn, day){
   return false;
  }
 }
-const STRIDELAB_URL = 'https://strava-opal.vercel.app/';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = n => Math.round(Number(n) || 0).toLocaleString('id-ID');
+
+// ACSM net active calorie calculation for steps (matches server/activities.py)
+export function calcStepsActiveKcal(steps, bio){
+ const n = Number(steps) || 0;
+ if (n <= 0) return 0;
+ const weightKg = Math.max(30, Number(bio?.weight_kg) || 68);
+ const heightCm = Math.max(120, Number(bio?.height_cm) || 170);
+ const strideM = (heightCm / 100) * 0.414;
+ const distKm = (n * strideM) / 1000;
+ const walkMin = (distKm * 1000) / (1.34 * 60);
+ return Math.max(0, Math.round(((3.5 - 1.0) * 3.5 * weightKg / 200) * walkMin));
+}
+
+function parseRepsOrSeconds(raw){
+ const s = String(raw || '').toLowerCase();
+ const num = parseFloat(s.replace(',', '.')) || 12;
+ if (/dtk|detik|sec|s\b/.test(s)) return {reps: Math.max(1, Math.round(num / 3)), secPerSet: Math.max(10, num)};
+ if (/mnt|menit|min|m\b/.test(s)) return {reps: Math.max(1, Math.round(num * 20)), secPerSet: Math.max(30, num * 60)};
+ return {reps: Math.max(1, Math.round(num)), secPerSet: Math.max(15, num * 3.2)};
+}
+
+function inferMoveMet(name){
+ const txt = String(name || '');
+ for (const r of MOVE_MET_RULES) {
+  if (r.re.test(txt)) return r.met;
+ }
+ return 4.2;
+}
+
+export function calcScientificWorkout({typeKey, dur, intensityKey, loadKg, moves, bio}){
+ const weightKg = Math.max(30, Number(bio?.weight_kg) || 68);
+ const entry = COMPENDIUM_METS[typeKey] || COMPENDIUM_METS['Lainnya'];
+ const intKey = ['light', 'moderate', 'vigorous'].includes(intensityKey) ? intensityKey : 'moderate';
+ let met = entry[intKey] || entry.moderate;
+ const safeDur = Math.max(5, Number(dur) || 30);
+ const extraLoad = Math.max(0, Number(loadKg) || 0);
+ let totalSets = 0;
+ let tonnageKg = 0;
+
+ if (entry.builder && Array.isArray(moves) && moves.length > 0) {
+  let weightedMetSum = 0;
+  let weightSum = 0;
+  for (const m of moves) {
+   const sets = Math.max(1, Number(m.sets) || 3);
+   const {reps} = parseRepsOrSeconds(m.reps);
+   const w = Math.max(0, Number(m.weight) || 0);
+   totalSets += sets;
+   tonnageKg += sets * reps * w;
+   const baseM = inferMoveMet(m.name);
+   const loadBoost = w > 0 ? Math.min(1.6, (w / weightKg) * 1.4) : 0;
+   const mMet = baseM + loadBoost;
+   weightedMetSum += mMet * sets;
+   weightSum += sets;
+  }
+  const intFactor = intKey === 'light' ? 0.88 : intKey === 'vigorous' ? 1.18 : 1.0;
+  if (weightSum > 0) {
+   met = Math.max(2.5, Math.min(11.5, (weightedMetSum / weightSum) * intFactor));
+  }
+ } else if (extraLoad > 0) {
+  // Added backpack/vest/dumbbell load increases metabolic demand proportionally to body weight
+  const loadRatio = Math.min(0.45, extraLoad / weightKg);
+  met = Math.min(12.5, met * (1 + loadRatio * 0.65));
+ }
+
+ // ACSM Net Active Energy Expenditure: ((MET - 1.0) * 3.5 * weight_kg / 200) * duration_min
+ const netMet = Math.max(0.8, met - 1.0);
+ const kcal = Math.max(1, Math.round(((netMet * 3.5 * weightKg) / 200) * safeDur));
+ return {
+  kcal,
+  met: Number(met.toFixed(1)),
+  totalSets,
+  tonnageKg: Math.round(tonnageKg),
+  weightKg: Math.round(weightKg),
+ };
+}
 
 export function loadAllActivities(){
  try { return JSON.parse(localStorage.getItem(ACT_KEY) || '{}') || {}; }
@@ -105,11 +214,43 @@ export function saveDayWearable(day, wearable){
 export function hydrateActivityFromBundle(day, bundleAct){
  if (!bundleAct || typeof bundleAct !== 'object') return;
  if (Array.isArray(bundleAct.items)) saveDayActivities(day, bundleAct.items);
- if ('wearable' in bundleAct) saveDayWearable(day, bundleAct.wearable || null);
+ if ('wearable' in bundleAct) {
+  const w = bundleAct.wearable ? {...bundleAct.wearable} : null;
+  if (w && typeof bundleAct.steps_kcal === 'number') w.steps_kcal = bundleAct.steps_kcal;
+  saveDayWearable(day, w);
+ }
 }
-export function getDayBurn(day, bundleAct){
- if (bundleAct && typeof bundleAct.total_kcal === 'number') return Math.round(bundleAct.total_kcal);
- return getDayActivities(day).reduce((sum, a) => sum + (Number(a.kcal) || 0), 0);
+export function getDayBurnBreakdown(day, bundleAct, bio){
+ const list = Array.isArray(bundleAct?.items) ? bundleAct.items : getDayActivities(day);
+ const wearable = bundleAct?.wearable ?? getDayWearable(day);
+ const activityKcal = typeof bundleAct?.activity_kcal === 'number'
+  ? Math.round(bundleAct.activity_kcal)
+  : list.reduce((sum, a) => sum + (Number(a.kcal) || 0), 0);
+ let stepsKcal = 0;
+ if (typeof bundleAct?.steps_kcal === 'number') {
+  stepsKcal = Math.round(bundleAct.steps_kcal);
+ } else if (wearable?.steps_kcal != null) {
+  stepsKcal = Math.round(Number(wearable.steps_kcal) || 0);
+ } else if (wearable?.active_kcal != null && Number(wearable.active_kcal) > 0) {
+  stepsKcal = Math.round(Number(wearable.active_kcal));
+ } else if (wearable?.steps) {
+  stepsKcal = calcStepsActiveKcal(wearable.steps, bio);
+ }
+ const totalKcal = typeof bundleAct?.total_kcal === 'number'
+  ? Math.round(bundleAct.total_kcal)
+  : (activityKcal + stepsKcal);
+ return {
+  activityKcal,
+  stepsKcal,
+  totalKcal,
+  steps: wearable?.steps != null ? Number(wearable.steps) : null,
+  sessions: list.length,
+  wearable,
+  list,
+ };
+}
+export function getDayBurn(day, bundleAct, bio){
+ return getDayBurnBreakdown(day, bundleAct, bio).totalKcal;
 }
 export function getIncludeBurn(){
  try { return localStorage.getItem(INC_KEY) === '1'; } catch { return false; }
@@ -204,10 +345,13 @@ function sourceLabel(src, words){
  return words('Manual', 'Manual');
 }
 
-function wearableReadout(wearable, words){
+function wearableReadout(wearable, words, stepsKcal = 0){
  if (!wearable) return '';
  const parts = [];
- if (wearable.steps != null) parts.push(`${fmt(wearable.steps)} ${words('langkah', 'steps')}`);
+ if (wearable.steps != null) {
+  const sKcalTxt = stepsKcal > 0 ? ` (+${fmt(stepsKcal)} ${words('kkal aktif', 'active kcal')})` : '';
+  parts.push(`${fmt(wearable.steps)} ${words('langkah', 'steps')}${sKcalTxt}`);
+ }
  if (wearable.recovery_pct != null) parts.push(`Recovery ${Math.round(wearable.recovery_pct)}%`);
  if (wearable.strain != null) parts.push(`Strain ${Number(wearable.strain).toFixed(1).replace('.', ',')}`);
  if (wearable.hrv_ms != null) parts.push(`HRV ${Math.round(wearable.hrv_ms)} ms`);
@@ -273,7 +417,7 @@ export function microDisclosureHtml(consumed, words){
 }
 
 // Mount Opsi C Hydration extra UI (segments + timestamps)
-export function hydrationOpsiCHtml(day, water, lastWaterId, words, plusIcon){
+export function hydrationOpsiCHtml(day, water, lastWaterId, words){
  if (!water) return '';
  const target = Number(water.target_ml) || 2050;
  const total = Number(water.consumed_ml) || 0;
@@ -316,12 +460,17 @@ export function hydrationOpsiCHtml(day, water, lastWaterId, words, plusIcon){
  </section>`;
 }
 
-export function journalActivitySummaryHtml(day, words, bundleAct){
- const list = Array.isArray(bundleAct?.items) ? bundleAct.items : getDayActivities(day);
- const burn = getDayBurn(day, bundleAct);
- const wearable = bundleAct?.wearable ?? getDayWearable(day);
- const wText = wearableReadout(wearable, words);
+export function journalActivitySummaryHtml(day, words, bundleAct, bio){
+ const b = getDayBurnBreakdown(day, bundleAct, bio);
+ const wText = wearableReadout(b.wearable, words, b.stepsKcal);
  const inc = getIncludeBurn();
+ const subLine = b.sessions > 0 && b.stepsKcal > 0
+  ? words(`${b.sessions} sesi (${fmt(b.activityKcal)} kkal) + langkah (${fmt(b.stepsKcal)} kkal aktif).`, `${b.sessions} session(s) (${fmt(b.activityKcal)} kcal) + steps (${fmt(b.stepsKcal)} active kcal).`)
+  : b.sessions > 0
+   ? words(`${b.sessions} sesi olahraga tercatat (tersinkron ke akun).`, `${b.sessions} workout session(s) logged (cloud-synced).`)
+   : b.stepsKcal > 0
+    ? words('Dihitung otomatis dari langkah aktif hari ini (ACSM Net Active).', 'Auto-calculated from today’s active steps (ACSM Net Active).')
+    : words('Belum ada aktivitas dicatat hari ini. Sinkronkan Health Connect atau catat manual.', 'No activities logged today. Sync Health Connect or log manually.');
  return `<section class="card vf-act-summary">
   <div>
    <div class="rowline" style="align-items:flex-start;margin-bottom:6px">
@@ -329,25 +478,23 @@ export function journalActivitySummaryHtml(day, words, bundleAct){
      <p class="card-kicker">${words('Ringkasan aktivitas', 'Activity summary')}</p>
      <h3 style="margin:3px 0 0">${words('Pembakaran hari ini', 'Burned today')}</h3>
     </div>
-    <div class="vf-burn-num num">${fmt(burn)} <span>${words('kkal', 'kcal')}</span></div>
+    <div class="vf-burn-num num">${fmt(b.totalKcal)} <span>${words('kkal', 'kcal')}</span></div>
    </div>
-   <p class="fine" style="margin:0 0 ${wText ? '6px' : '10px'}">${list.length
-    ? words(`${list.length} sesi tercatat (tersinkron ke akun).`, `${list.length} session(s) logged (cloud-synced).`)
-    : words('Belum ada aktivitas dicatat hari ini. Impor file GPX/TCX/JSON atau catat manual.', 'No activities logged today. Import GPX/TCX/JSON or log manually.')}</p>
+   <p class="fine" style="margin:0 0 ${wText ? '6px' : '10px'}">${subLine}</p>
    ${wText ? `<p class="fine num" style="margin:0 0 10px;color:var(--brand);font-weight:600">${esc(wText)}</p>` : ''}
   </div>
   <div>
    <div class="vf-switch-row">
     <div>
      <strong>${words('Tambahkan ke target makan', 'Add to daily food budget')}</strong>
-     <span class="fine">${words('Kalori aktivitas menambah sisa kalori harian.', 'Burned calories add to remaining daily kcal.')}</span>
+     <span class="fine">${words('Kalori aktif menambah sisa kalori harian.', 'Active burn adds to remaining daily kcal.')}</span>
     </div>
     <label class="vf-switch">
      <input type="checkbox" id="vf-include-burn" ${inc ? 'checked' : ''}>
      <span class="vf-slider"></span>
     </label>
    </div>
-   <a href="#olahraga" class="ghost vf-act-cta">${words('Catat & impor aktivitas di Olahraga →', 'Log & import workouts →')}</a>
+   <a href="#olahraga" class="ghost vf-act-cta">${words('Catat & kelola aktivitas di Olahraga →', 'Log & manage workouts →')}</a>
   </div>
  </section>`;
 }
@@ -367,28 +514,71 @@ export function bindMicroDisclosure(root, words){
  };
 }
 
-// Mount full Activity + StrideLab Bridge + Home Workout Builder inside Olahraga tab
-export function olahragaActivityHtml(day, words){
- const wearable = getDayWearable(day);
- const wText = wearableReadout(wearable, words);
+function burnHeroInnerHtml(b, words, inc){
+ const stepsPct = b.totalKcal > 0 ? Math.round((b.stepsKcal / b.totalKcal) * 100) : 0;
+ const actPct = b.totalKcal > 0 ? Math.max(0, 100 - stepsPct) : 0;
+ return `<div class="vf-burn-hero-top">
+  <div>
+   <p class="card-kicker" style="margin:0 0 2px">${words('Total pembakaran aktif hari ini', "Today's total active burn")}</p>
+   <div class="vf-burn-hero-val num">${fmt(b.totalKcal)} <small>${words('kkal aktif', 'active kcal')}</small></div>
+   <p class="fine" style="margin:4px 0 0">${words('Energi bersih di atas metabolisme istirahat (BMR) · 2024 Adult Compendium & ACSM.', 'Net energy burned above resting BMR · 2024 Adult Compendium & ACSM.')}</p>
+  </div>
+  <label class="vf-burn-toggle-pill">
+   <input type="checkbox" id="vf-olahraga-include-burn" ${inc ? 'checked' : ''}>
+   <span>${words('Tambah ke target makan', 'Add to food budget')}</span>
+  </label>
+ </div>
+ <div class="vf-burn-bar" aria-hidden="true">
+  <i class="vf-bar-steps" style="width:${stepsPct}%"></i>
+  <i class="vf-bar-sessions" style="width:${actPct}%"></i>
+ </div>
+ <div class="vf-burn-splits">
+  <div class="vf-burn-split">
+   <span class="vf-dot vf-dot-steps"></span>
+   <div>
+    <small>${words('Langkah harian', 'Daily steps')}${b.steps != null ? ` (${fmt(b.steps)})` : ''}</small>
+    <strong class="num">${fmt(b.stepsKcal)} ${words('kkal', 'kcal')}</strong>
+   </div>
+  </div>
+  <div class="vf-burn-split">
+   <span class="vf-dot vf-dot-sessions"></span>
+   <div>
+    <small>${words('Sesi olahraga', 'Workout sessions')} (${b.sessions})</small>
+    <strong class="num">${fmt(b.activityKcal)} ${words('kkal', 'kcal')}</strong>
+   </div>
+  </div>
+ </div>`;
+}
+
+// Mount full Scientific Activity Calculator + Total Burn Hero + Health Connect + History inside Olahraga tab
+export function olahragaActivityHtml(day, words, bio){
+ const b = getDayBurnBreakdown(day, null, bio);
+ const wText = wearableReadout(b.wearable, words, b.stepsKcal);
+ const inc = getIncludeBurn();
+ const weightLabel = Math.round(Number(bio?.weight_kg) || 68);
  return `<div class="vf-olahraga-add">
+  <section class="card vf-burn-hero" id="vf-burn-hero">
+   ${burnHeroInnerHtml(b, words, inc)}
+  </section>
   <div class="vf-olahraga-grid">
    <section class="card">
     <div class="section-head">
      <h2>${words('Catat aktivitas & workout', 'Log activity & workout')}</h2>
-     <span class="fine">${words('Tersinkron cloud', 'Cloud synced')}</span>
+     <span class="fine num">${words(`BB ${weightLabel} kg`, `BW ${weightLabel} kg`)} · ${words('Tersinkron cloud', 'Cloud synced')}</span>
     </div>
     <form id="vf-act-form" class="vf-form-grid">
      <label class="field">${words('Jenis aktivitas', 'Activity type')}
       <select id="vf-act-type">
-       <option value="Home workout|6.0">${words('Home workout (isi gerakan sendiri)', 'Home workout (custom moves)')}</option>
-       <option value="Latihan beban|5.5">${words('Latihan beban / Gym', 'Weight training / Gym')}</option>
-       <option value="Lari|9.5">${words('Lari', 'Running')}</option>
-       <option value="Jalan cepat|4.5">${words('Jalan cepat', 'Brisk walking')}</option>
-       <option value="Bersepeda|7.5">${words('Bersepeda', 'Cycling')}</option>
-       <option value="Futsal / Basket|8.0">${words('Futsal / Basket', 'Futsal / Basketball')}</option>
-       <option value="Renang|8.5">${words('Renang', 'Swimming')}</option>
-       <option value="Lainnya|5.0">${words('Aktivitas lainnya', 'Other activity')}</option>
+       <option value="Home workout">${words('Home workout (isi gerakan sendiri)', 'Home workout (custom moves)')}</option>
+       <option value="Latihan beban">${words('Latihan beban / Gym', 'Weight training / Gym')}</option>
+       <option value="HIIT / Sirkuit">${words('HIIT / Sirkuit', 'HIIT / Circuit')}</option>
+       <option value="Lari">${words('Lari', 'Running')}</option>
+       <option value="Jalan cepat">${words('Jalan cepat', 'Brisk walking')}</option>
+       <option value="Bersepeda">${words('Bersepeda', 'Cycling')}</option>
+       <option value="Futsal / Basket">${words('Futsal / Basket', 'Futsal / Basketball')}</option>
+       <option value="Renang">${words('Renang', 'Swimming')}</option>
+       <option value="Yoga / Stretching">${words('Yoga / Peregangan', 'Yoga / Stretching')}</option>
+       <option value="Lainnya">${words('Aktivitas lainnya', 'Other activity')}</option>
       </select>
      </label>
      <label class="field">${words('Durasi (menit)', 'Duration (min)')}
@@ -396,33 +586,39 @@ export function olahragaActivityHtml(day, words){
      </label>
      <label class="field">${words('Intensitas', 'Intensity')}
       <select id="vf-act-int">
-       <option value="0.85">${words('Ringan', 'Light')}</option>
-       <option value="1" selected>${words('Sedang', 'Moderate')}</option>
-       <option value="1.2">${words('Berat', 'Vigorous')}</option>
+       <option value="light">${words('Ringan', 'Light')}</option>
+       <option value="moderate" selected>${words('Sedang', 'Moderate')}</option>
+       <option value="vigorous">${words('Berat', 'Vigorous')}</option>
       </select>
      </label>
-     <label class="field">${words('Tambahan beban (kg, opsional)', 'Added weight (kg, optional)')}
-      <input id="vf-act-load" type="number" min="0" max="300" step="0.5" placeholder="${words('Mis. 10 (rompi / dumbbell)', 'E.g. 10 (vest / dumbbell)')}">
+     <label class="field">${words('Tambahan beban (kg, opsional)', 'Added load (kg, optional)')}
+      <input id="vf-act-load" type="number" min="0" max="300" step="0.5" placeholder="${words('Mis. 10 (rompi / ransel)', 'E.g. 10 (vest / pack)')}">
      </label>
      <label class="field vf-full">${words('Detail aktivitas / catatan (opsional)', 'Activity details / notes (optional)')}
       <textarea id="vf-act-detail" rows="2" placeholder="${words('Contoh: rute 4 km, jeda istirahat 60 detik, variasi gerakan', 'Example: 4 km route, 60s rest, exercise notes')}"></textarea>
      </label>
      <div class="vf-hw-box vf-full" id="vf-hw-builder">
-      <div class="rowline" style="margin-bottom:8px">
-       <strong style="font-size:.85rem">${words('Daftar gerakan Home Workout', 'Home Workout exercises')}</strong>
+      <div class="rowline" style="margin-bottom:6px">
+       <strong style="font-size:.85rem" id="vf-hw-title">${words('Daftar gerakan & beban', 'Exercises & load')}</strong>
        <span class="fine num" id="vf-hw-count">0 ${words('gerakan', 'moves')}</span>
       </div>
+      <div class="vf-preset-row" aria-label="${words('Tambah cepat gerakan', 'Quick add moves')}">
+       ${QUICK_MOVES.map((p, i) => `<button type="button" class="vf-preset-chip" data-preset="${i}">+ ${esc(p.name)}</button>`).join('')}
+      </div>
       <div class="vf-hw-add-row">
-       <label class="field vf-hw-name">${words('Nama gerakan', 'Exercise name')}<input id="vf-hw-move" type="text" placeholder="${words('Push-up, Squat, Plank', 'Push-up, Squat, Plank')}"></label>
+       <label class="field vf-hw-name">${words('Nama gerakan', 'Exercise name')}<input id="vf-hw-move" type="text" placeholder="${words('Push-up, Squat, Deadlift', 'Push-up, Squat, Deadlift')}"></label>
        <label class="field">${words('Set', 'Sets')}<input id="vf-hw-sets" type="number" min="1" max="20" value="3"></label>
        <label class="field">${words('Rep / Waktu', 'Reps / Time')}<input id="vf-hw-reps" type="text" placeholder="12 rep"></label>
-       <label class="field">${words('Beban (kg)', 'Load (kg)')}<input id="vf-hw-weight" type="number" min="0" max="200" step="0.5" placeholder="0"></label>
+       <label class="field">${words('Beban (kg)', 'Load (kg)')}<input id="vf-hw-weight" type="number" min="0" max="300" step="0.5" placeholder="0"></label>
        <button type="button" class="ghost" id="vf-hw-add">${words('+ Gerakan', '+ Move')}</button>
       </div>
       <div class="vf-hw-list" id="vf-hw-list"></div>
      </div>
-     <div class="vf-full rowline" style="flex-wrap:wrap;gap:10px;margin-top:4px">
-      <span class="fine">${words('Estimasi pembakaran:', 'Estimated burn:')} <strong class="num" id="vf-est-kcal" style="color:var(--burn,#ea580c)">240 ${words('kkal', 'kcal')}</strong></span>
+     <div class="vf-full rowline vf-est-footer">
+      <div>
+       <div class="fine">${words('Estimasi kkal aktif:', 'Estimated active burn:')} <strong class="num" id="vf-est-kcal" style="color:var(--burn,#ea580c);font-size:1.05rem">133 ${words('kkal', 'kcal')}</strong></div>
+       <div class="fine num" id="vf-est-meta" style="font-size:.76rem;margin-top:2px"></div>
+      </div>
       <button type="submit" class="btn" id="vf-act-submit">${words('Simpan ke riwayat', 'Save session')}</button>
      </div>
     </form>
@@ -431,13 +627,13 @@ export function olahragaActivityHtml(day, words){
     <section class="card vf-import-card">
      <div class="section-head" style="margin-bottom:6px">
       <div>
-       <p class="card-kicker" style="margin:0 0 2px">Strava · WHOOP · Smartwatch</p>
+       <p class="card-kicker" style="margin:0 0 2px">Health Connect · Apple Health · GPX / TCX</p>
        <h2 style="margin:0">${words('Impor & sinkronisasi', 'Import & sync')}</h2>
       </div>
      </div>
      <p class="fine" id="vf-wearable-line" style="margin:0 0 10px">${wText
       ? esc(wText)
-      : words('Impor file .GPX, .TCX, atau .JSON dari Strava, WHOOP, smartwatch, atau aplikasi olahraga lain.', 'Import .GPX, .TCX, or .JSON files from Strava, WHOOP, smartwatches, or other fitness apps.')}</p>
+      : words('Sinkronkan Health Connect / Apple Health atau impor file .GPX, .TCX, atau .JSON.', 'Sync Health Connect / Apple Health or import .GPX, .TCX, or .JSON files.')}</p>
      <div class="vf-bridge-actions">
       <span id="vf-health-slot" class="vf-inline-slot" hidden></span>
       <span id="vf-strava-slot" class="vf-inline-slot" hidden></span>
@@ -471,9 +667,10 @@ export function olahragaActivityHtml(day, words){
  </div>`;
 }
 
-export function bindOlahragaActivity(root, day, words, apiFn, noticeFn){
+export function bindOlahragaActivity(root, day, words, apiFn, noticeFn, bio){
  const form = root.querySelector('#vf-act-form');
  if (!form) return;
+ const burnHero = root.querySelector('#vf-burn-hero');
  const typeEl = root.querySelector('#vf-act-type');
  const durEl = root.querySelector('#vf-act-dur');
  const intEl = root.querySelector('#vf-act-int');
@@ -483,6 +680,7 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn){
  const hwList = root.querySelector('#vf-hw-list');
  const hwCount = root.querySelector('#vf-hw-count');
  const estEl = root.querySelector('#vf-est-kcal');
+ const estMeta = root.querySelector('#vf-est-meta');
  const histEl = root.querySelector('#vf-act-history');
  const countEl = root.querySelector('#vf-act-count');
  const wearLine = root.querySelector('#vf-wearable-line');
@@ -495,47 +693,77 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn){
  const slStatus = root.querySelector('#vf-sl-status');
  const submitBtn = root.querySelector('#vf-act-submit');
  let draftMoves = [];
+ let latestBundle = null;
 
- const calcEst = () => {
-  const [, rateStr] = typeEl.value.split('|');
-  const rate = parseFloat(rateStr) || 5;
-  const dur = Math.max(5, parseInt(durEl.value, 10) || 30);
-  const mult = parseFloat(intEl.value) || 1;
-  const load = Math.max(0, parseFloat(loadEl.value) || 0);
-  const lf = load > 0 ? Math.min(1.35, 1 + load * 0.012) : 1;
-  return Math.round(dur * rate * mult * lf);
+ const renderBurnHero = () => {
+  if (!burnHero) return;
+  const b = getDayBurnBreakdown(day, latestBundle, bio);
+  burnHero.innerHTML = burnHeroInnerHtml(b, words, getIncludeBurn());
+  const cb = burnHero.querySelector('#vf-olahraga-include-burn');
+  if (cb) {
+   cb.onchange = (e) => {
+    setIncludeBurn(e.target.checked);
+    noticeFn?.(e.target.checked
+     ? words('Kalori aktif akan ditambahkan ke target makan di Jurnal.', 'Active burn will be added to your daily food budget.')
+     : words('Target makan kembali ke target dasar tanpa tambahan kalori aktif.', 'Daily food budget reset to base target.'));
+   };
+  }
  };
+
+ const calcEst = () => calcScientificWorkout({
+  typeKey: typeEl.value,
+  dur: parseInt(durEl.value, 10) || 30,
+  intensityKey: intEl.value,
+  loadKg: parseFloat(loadEl.value) || 0,
+  moves: draftMoves,
+  bio,
+ });
+
  const updateEst = () => {
-  estEl.textContent = `${fmt(calcEst())} ${words('kkal', 'kcal')}`;
-  hwBox.hidden = !typeEl.value.startsWith('Home workout');
+  const res = calcEst();
+  estEl.textContent = `${fmt(res.kcal)} ${words('kkal', 'kcal')}`;
+  const entry = COMPENDIUM_METS[typeEl.value] || COMPENDIUM_METS['Lainnya'];
+  hwBox.hidden = !entry.builder;
+  const bits = [`${res.met} MET`, `${res.weightKg} kg`];
+  if (res.totalSets > 0) bits.push(`${res.totalSets} set`);
+  if (res.tonnageKg > 0) bits.push(`${words('Tonase', 'Volume')} ${fmt(res.tonnageKg)} kg`);
+  if (estMeta) estMeta.textContent = bits.join(' · ');
  };
+
  const renderWearable = () => {
   if (!wearLine) return;
-  const txt = wearableReadout(getDayWearable(day), words);
+  const b = getDayBurnBreakdown(day, latestBundle, bio);
+  const txt = wearableReadout(b.wearable, words, b.stepsKcal);
   if (txt) {
    wearLine.textContent = txt;
    wearLine.style.color = 'var(--brand)';
    wearLine.style.fontWeight = '600';
   }
+  renderBurnHero();
  };
+
  const renderMoves = () => {
   hwCount.textContent = `${draftMoves.length} ${words('gerakan', 'moves')}`;
   if (!draftMoves.length) {
-   hwList.innerHTML = `<div class="fine">${words('Belum ada gerakan ditambahkan.', 'No exercises added yet.')}</div>`;
+   hwList.innerHTML = `<div class="fine">${words('Tambahkan gerakan untuk kalkulasi MET & tonase beban yang lebih presisi.', 'Add exercises for more precise MET & tonnage calculation.')}</div>`;
+   updateEst();
    return;
   }
   hwList.innerHTML = draftMoves.map((m, i) => `<div class="vf-hw-item">
-   <div><strong>${esc(m.name)}</strong><div class="fine num">${m.sets} set × ${esc(m.reps)}${m.weight > 0 ? ` · +${m.weight} kg` : ''}</div></div>
+   <div><strong>${esc(m.name)}</strong><div class="fine num">${m.sets} set × ${esc(m.reps)}${m.weight > 0 ? ` · ${m.weight} kg` : ''}</div></div>
    <button type="button" class="vf-rm-btn" data-rm-move="${i}" aria-label="${words('Hapus', 'Remove')}">&times;</button>
   </div>`).join('');
   hwList.querySelectorAll('[data-rm-move]').forEach(b => b.onclick = () => {
    draftMoves.splice(Number(b.dataset.rmMove), 1);
    renderMoves();
   });
+  updateEst();
  };
+
  const renderHistory = () => {
   const list = getDayActivities(day);
   countEl.textContent = `${list.length} ${words('sesi', 'sessions')}`;
+  renderBurnHero();
   if (!list.length) {
    histEl.innerHTML = `<p class="fine">${words('Belum ada sesi aktivitas dicatat hari ini.', 'No activity sessions logged today.')}</p>`;
    return;
@@ -552,7 +780,7 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn){
     </div>
    </div>
    ${a.detail ? `<p class="fine" style="margin:5px 0 0">${esc(a.detail)}</p>` : ''}
-   ${a.moves?.length ? `<div class="vf-act-moves">${a.moves.map(m => `<div><span>${esc(m.name)}</span><span class="num fine">${m.sets}×${esc(m.reps)}${m.weight > 0 ? ` (+${m.weight} kg)` : ''}</span></div>`).join('')}</div>` : ''}
+   ${a.moves?.length ? `<div class="vf-act-moves">${a.moves.map(m => `<div><span>${esc(m.name)}</span><span class="num fine">${m.sets}×${esc(m.reps)}${m.weight > 0 ? ` (${m.weight} kg)` : ''}</span></div>`).join('')}</div>` : ''}
   </div>`).join('');
   histEl.querySelectorAll('[data-rm-act]').forEach(b => b.onclick = async () => {
    const actId = b.dataset.actId;
@@ -560,11 +788,12 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn){
    const prev = getDayActivities(day);
    const next = prev.filter((_, i) => i !== idx);
    saveDayActivities(day, next);
+   latestBundle = null;
    renderHistory();
    if (apiFn && actId) {
     try {
      const res = await apiFn(`/activities/${encodeURIComponent(actId)}?date=${encodeURIComponent(day)}`, 'DELETE');
-     if (res) { hydrateActivityFromBundle(day, res); renderHistory(); }
+     if (res) { latestBundle = res; hydrateActivityFromBundle(day, res); renderWearable(); renderHistory(); }
     } catch (e) {
      saveDayActivities(day, prev);
      renderHistory();
@@ -574,7 +803,17 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn){
   });
  };
 
- // StrideLab Drawer interactions
+ // Preset quick-add chips
+ root.querySelectorAll('[data-preset]').forEach(btn => {
+  btn.onclick = () => {
+   const p = QUICK_MOVES[Number(btn.dataset.preset)];
+   if (!p) return;
+   draftMoves.push({...p});
+   renderMoves();
+  };
+ });
+
+ // Import Drawer interactions
  if (slToggle && slDrawer) {
   slToggle.onclick = () => {
    slDrawer.hidden = !slDrawer.hidden;
@@ -596,7 +835,9 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn){
      fd.append('logged_date', day);
      const res = await apiFn('/activities/import-file', 'POST', fd);
      if (res?.date) hydrateActivityFromBundle(res.date, res);
-     hydrateActivityFromBundle(day, res?.date === day ? res : await apiFn(`/activities?date=${encodeURIComponent(day)}`));
+     const cur = res?.date === day ? res : await apiFn(`/activities?date=${encodeURIComponent(day)}`);
+     latestBundle = cur;
+     hydrateActivityFromBundle(day, cur);
      slStatus.textContent = '';
      slDrawer.hidden = true;
      renderWearable();
@@ -623,7 +864,9 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn){
    try {
     const res = await apiFn('/activities/import-stridelab', 'POST', {payload: txt, logged_date: day});
     if (res?.date) hydrateActivityFromBundle(res.date, res);
-    hydrateActivityFromBundle(day, res?.date === day ? res : await apiFn(`/activities?date=${encodeURIComponent(day)}`));
+    const cur = res?.date === day ? res : await apiFn(`/activities?date=${encodeURIComponent(day)}`);
+    latestBundle = cur;
+    hydrateActivityFromBundle(day, cur);
     slJson.value = '';
     slStatus.textContent = '';
     slDrawer.hidden = true;
@@ -657,13 +900,14 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn){
  };
  form.onsubmit = async e => {
   e.preventDefault();
-  const [rawType] = typeEl.value.split('|');
+  const rawType = typeEl.value;
   const dur = Math.max(5, parseInt(durEl.value, 10) || 30);
   const intensityLabel = intEl.options[intEl.selectedIndex].text;
   const load = Math.max(0, parseFloat(loadEl.value) || 0);
   const detail = detailEl.value.trim();
-  const kcal = calcEst();
-  const moves = rawType === 'Home workout' ? [...draftMoves] : [];
+  const calc = calcEst();
+  const entry = COMPENDIUM_METS[rawType] || COMPENDIUM_METS['Lainnya'];
+  const moves = entry.builder ? [...draftMoves] : [];
   if (submitBtn) submitBtn.disabled = true;
   try {
    if (apiFn) {
@@ -673,21 +917,23 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn){
      duration_min: dur,
      intensity_label: intensityLabel,
      added_weight_kg: load,
-     active_kcal: kcal,
+     active_kcal: calc.kcal,
      notes: detail,
      moves,
      source: 'manual',
     });
+    latestBundle = res;
     hydrateActivityFromBundle(day, res);
    } else {
     const list = getDayActivities(day);
-    list.unshift({type: rawType, dur, intensityLabel, load, detail, kcal, moves, source: 'manual'});
+    list.unshift({type: rawType, dur, intensityLabel, load, detail, kcal: calc.kcal, moves, source: 'manual'});
     saveDayActivities(day, list);
    }
    draftMoves = [];
    detailEl.value = '';
    loadEl.value = '';
    renderMoves();
+   renderWearable();
    renderHistory();
    noticeFn?.(words('Aktivitas tersimpan & tersinkron ke akun.', 'Activity saved & synced to cloud.'));
   } catch (err) {
@@ -697,11 +943,12 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn){
   }
  };
 
- // Initial paint from cache + live cloud fetch + check URL bridge
+ // Initial paint from cache + live cloud fetch
  updateEst();
  renderMoves();
  renderWearable();
  renderHistory();
+
  const healthSlot = root.querySelector('#vf-health-slot');
  if (healthSlot && window.ReactNativeWebView && apiFn) {
   (async () => {
@@ -725,10 +972,14 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn){
       noticeFn?.(out?.error || words(`Gagal menyinkronkan ${label}.`, `Could not sync ${label}.`));
       return;
      }
+     latestBundle = out.res || null;
      renderWearable();
      renderHistory();
      const bits = [];
-     if (out.native?.steps != null) bits.push(`${fmt(out.native.steps)} ${words('langkah', 'steps')}`);
+     if (out.native?.steps != null) {
+      const sKcal = out.res?.steps_kcal ?? calcStepsActiveKcal(out.native.steps, bio);
+      bits.push(`${fmt(out.native.steps)} ${words('langkah', 'steps')} (+${fmt(sKcal)} ${words('kkal aktif', 'active kcal')})`);
+     }
      if (out.native?.sleep_hours != null) bits.push(`${words('tidur', 'sleep')} ${Number(out.native.sleep_hours).toFixed(1).replace('.', ',')} ${words('jam', 'h')}`);
      const sess = (out.res?.synced || 0) + (out.res?.updated || 0);
      if (sess > 0) bits.push(`${sess} ${words('sesi', 'session(s)')}`);
@@ -744,6 +995,7 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn){
    };
   })();
  }
+
  const stravaSlot = root.querySelector('#vf-strava-slot');
  const renderStravaControl = (st) => {
   if (!stravaSlot || !apiFn) return;
@@ -759,6 +1011,7 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn){
     syncBtn.textContent = words('Menyinkronkan…', 'Syncing…');
     try {
      const res = await apiFn(`/integrations/strava/sync?date=${encodeURIComponent(day)}`, 'POST');
+     latestBundle = res;
      hydrateActivityFromBundle(day, res);
      renderWearable();
      renderHistory();
@@ -803,7 +1056,6 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn){
 
  if (apiFn) {
   (async () => {
-   // Handle redirect feedback from /api/integrations/strava/callback
    const h = location.hash || '';
    const qi = h.indexOf('?');
    if (qi >= 0) {
@@ -824,6 +1076,7 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn){
      apiFn('/integrations/status').catch(() => null),
     ]);
     if (!root.isConnected) return;
+    latestBundle = fresh;
     hydrateActivityFromBundle(day, fresh);
     renderWearable();
     renderHistory();

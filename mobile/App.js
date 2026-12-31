@@ -67,7 +67,7 @@ function Journal() {
 
   useEffect(() => {
     if (!booting) return;
-    const guard = setTimeout(hideSplash, 6000);
+    const guard = setTimeout(hideSplash, 2200);
     return () => clearTimeout(guard);
   }, [booting, attempt]);
 
@@ -135,6 +135,7 @@ function Journal() {
       return;
     }
     if (msg.action === 'language' && ['id', 'en', 'zh', 'es', 'fr', 'ar', 'ja', 'ko'].includes(msg.language)) { setLanguage(msg.language); return; }
+    if (msg.action === 'web-ready') { hideSplash(); return; }
     if (msg.action === 'theme' && ['light', 'dark'].includes(msg.theme)) { setTheme(msg.theme); return; }
     if (msg.action === 'share-file' && typeof msg.text === 'string') {
       try {
@@ -305,6 +306,7 @@ function Journal() {
             onMessage: message,
             onNavigationStateChange: s => { canBack.current = s.canGoBack; },
             onShouldStartLoadWithRequest: navigate,
+            onLoadProgress: ({nativeEvent}) => { if (nativeEvent.progress >= 0.7) hideSplash(); },
             onLoadEnd: hideSplash,
             onRenderProcessGone: retryLoad,
             onContentProcessDidTerminate: retryLoad,

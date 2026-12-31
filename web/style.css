@@ -2086,3 +2086,27 @@ select{
 .vf-bridge-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .vf-sl-drawer{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
 .vf-sl-textarea{width:100%;min-height:84px;padding:9px 11px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.76rem;line-height:1.45;resize:vertical}
+
+/* === VibeFuel v5.8.0 Scientific Active Burn & Preset Chips === */
+.vf-burn-hero{margin-bottom:14px;display:flex;flex-direction:column;gap:12px}
+.vf-burn-hero-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.vf-burn-hero-val{font-size:clamp(1.6rem,3.6vw,2.15rem);font-weight:800;line-height:1.05;color:var(--burn,#ea580c);letter-spacing:-0.02em}
+.vf-burn-hero-val small{font-size:.82rem;font-weight:600;color:var(--muted)}
+.vf-burn-toggle-pill{display:inline-flex;align-items:center;gap:8px;padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface-2,var(--bg));font-size:.8rem;font-weight:600;cursor:pointer;user-select:none}
+.vf-burn-toggle-pill input{accent-color:var(--brand);width:15px;height:15px;margin:0}
+.vf-burn-bar{height:8px;border-radius:999px;background:var(--line);overflow:hidden;display:flex;gap:2px}
+.vf-burn-bar i{display:block;height:100%;transition:width .25s ease}
+.vf-bar-steps{background:var(--brand)}
+.vf-bar-sessions{background:var(--burn,#ea580c)}
+.vf-burn-splits{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.vf-burn-split{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:12px;border:1px solid var(--line);background:var(--surface-2,transparent)}
+.vf-burn-split small{display:block;font-size:.76rem;color:var(--muted)}
+.vf-burn-split strong{font-size:.94rem}
+.vf-dot{width:9px;height:9px;border-radius:999px;flex:none}
+.vf-dot-steps{background:var(--brand)}
+.vf-dot-sessions{background:var(--burn,#ea580c)}
+.vf-preset-row{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.vf-preset-chip{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:4px 10px;font-size:.76rem;font-weight:600;cursor:pointer;transition:border-color .15s,background .15s}
+.vf-preset-chip:hover{border-color:var(--brand);color:var(--brand)}
+.vf-est-footer{flex-wrap:wrap;gap:10px;margin-top:4px;align-items:center}
+@media (max-width:560px){.vf-burn-splits{grid-template-columns:1fr}}

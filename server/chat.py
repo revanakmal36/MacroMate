@@ -60,6 +60,16 @@ EVIDENCE = {
         "https://repository.kemkes.go.id/book/777",
         "Meal suggestions are computed from TKPI Kemenkes 2017 & USDA SR Legacy.",
     ),
+    "compendium": (
+        "Herrmann et al. (2024) · 2024 Adult Compendium of Physical Activities (JSHS)",
+        "https://doi.org/10.1016/j.jshs.2023.10.010",
+        "Standardized MET values for physical activities, walking, resistance training, and home workouts.",
+    ),
+    "acsm": (
+        "Garber et al. (2011) · ACSM Position Stand (MSSE)",
+        "https://doi.org/10.1249/MSS.0b013e318213fefb",
+        "Net active energy expenditure equation using (MET - 1.0) × 3.5 × body weight (kg) / 200 per minute.",
+    ),
 }
 
 MENU_KEYWORDS = (
@@ -198,9 +208,12 @@ def _daily_context(user_id: str) -> dict | None:
         "catalog_foods_count": int(cat_count["n"]) if cat_count else 0,
         "activity_today": {
             "sessions": act_summary["sessions"],
-            "total_kcal": act_summary["total_kcal"],
-            "items": [f"{a['type']} {a['dur']}m ({a['kcal']} kkal, {a['source']})" for a in act_summary["items"][:8]],
-        } if act_summary["sessions"] else None,
+            "activity_kcal": act_summary.get("activity_kcal", 0),
+            "steps_kcal": act_summary.get("steps_kcal", 0),
+            "total_kcal": act_summary.get("total_kcal", 0),
+            "steps": (act_summary.get("wearable") or {}).get("steps"),
+            "items": [f"{a['type']} {a['dur']}m ({a['kcal']} kkal aktif, {a['source']})" for a in act_summary["items"][:8]],
+        } if (act_summary["sessions"] or act_summary.get("steps_kcal", 0) > 0) else None,
         "wearable_today": act_summary.get("wearable"),
     }
 
@@ -427,9 +440,10 @@ async def _call_chat_provider(prov: str, messages: list[dict]) -> Answer:
                             "systemInstruction": {"parts": [{"text": sys_text}]},
                             "contents": contents,
                             "generationConfig": {
-                                "temperature": 0.45,
-                                "maxOutputTokens": 4096,
+                                "temperature": 0.4,
+                                "maxOutputTokens": 2048,
                                 "responseMimeType": "application/json",
+                                **({"thinkingConfig": {"thinkingBudget": 0}} if "2.5" in model else {}),
                             },
                         },
                     )
@@ -437,13 +451,13 @@ async def _call_chat_provider(prov: str, messages: list[dict]) -> Answer:
                     logger.warning("Gemini chat %s timeout/connect error: %s", model, exc)
                     last_err = HTTPException(503, "Koneksi ke Gemini timeout.")
                     if idx < len(models_to_try) - 1:
-                        await asyncio.sleep(0.6)
+                        await asyncio.sleep(0.25)
                     continue
                 if res.status_code in (404, 429, 500, 502, 503, 504):
                     logger.warning("Gemini chat model %s returned %s, trying fallback", model, res.status_code)
                     last_err = HTTPException(429 if res.status_code == 429 else 503, f"Gemini HTTP {res.status_code}")
                     if idx < len(models_to_try) - 1:
-                        await asyncio.sleep(0.6)
+                        await asyncio.sleep(0.25)
                     continue
                 if not res.is_success:
                     logger.warning("Gemini chat HTTP %s on %s: %s", res.status_code, model, res.text[:200])
@@ -545,12 +559,12 @@ Scope & behavior:
 - Respond warmly and naturally to friendly greetings or casual check-ins (e.g., "apa kabar", "how are you", "lagi capek", "bingung mulai dari mana"), then gently invite a nutrition/workout topic.
 - If the user asks something completely unrelated to health, nutrition, or fitness (e.g., coding, politics, celebrity gossip, math homework), politely decline in 1–2 friendly sentences and remind them you focus on nutrition, fitness, and wellness.
 - Do not diagnose medical conditions, prescribe medication, or recommend extreme/unsafe diets; advise consulting a doctor or registered dietitian for clinical/medical concerns.
-- When `user_journal_summary` is provided, personalize your advice to their actual logged foods today (`logged_foods_today`), remaining calories, macros, all 10 micronutrients (sugar, fiber, sodium, magnesium, potassium, calcium, iron, vitamin D/C/B12), hydration (`water_ml`/`water_target_ml`), and logged workouts (`activity_today`). Give concrete, actionable adjustments based on what they already ate and trained today.
+- When `user_journal_summary` is provided, personalize your advice to their actual logged foods today (`logged_foods_today`), remaining calories, macros, all 10 micronutrients, hydration (`water_ml`/`water_target_ml`), and total active burn (`activity_today.total_kcal` = `activity_kcal` from workouts + `steps_kcal` from daily steps, plus wearable sleep/RHR/HRV). Explain "kkal aktif" (net active calories above resting BMR) clearly if asked, and give concise, concrete, immediately actionable numbers without filler.
 - When `recommended_menus` is provided, feature 2–3 concrete dishes from it with their calories, macros, and ingredients.
 - When `recommended_workouts` is provided, feature concrete exercises from it with sets/reps and brief step-by-step form tips.
 
 Output format:
-Return ONLY valid JSON: {"text": "your helpful conversational reply without markdown links", "sources": ["optional list of relevant evidence keys from: protein, training, diet, energy, intake, photo, activity, menu"]}.
+Return ONLY valid JSON: {"text": "your concise, helpful conversational reply without markdown links", "sources": ["optional list of relevant evidence keys from: protein, training, diet, energy, intake, photo, activity, menu, compendium, acsm"]}.
 """
     sys_parts = [
         prompt,
