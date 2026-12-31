@@ -7,7 +7,7 @@ module.exports = {
   },
   name: 'VibeFuel',
   slug: 'rasa-jurnal',
-  version: '1.6.0',
+  version: '1.7.0',
   orientation: 'portrait',
   splash: {
     backgroundColor: '#0B0C0E',
@@ -15,13 +15,15 @@ module.exports = {
   },
   android: {
     package: 'id.jurnalrasa.mobile',
-    versionCode: 7,
+    versionCode: 8,
     permissions: [
       'android.permission.CAMERA',
       'android.permission.RECORD_AUDIO',
       'android.permission.MODIFY_AUDIO_SETTINGS',
       'android.permission.health.READ_STEPS',
+      'android.permission.health.READ_DISTANCE',
       'android.permission.health.READ_ACTIVE_CALORIES_BURNED',
+      'android.permission.health.READ_TOTAL_CALORIES_BURNED',
       'android.permission.health.READ_EXERCISE',
       'android.permission.health.READ_SLEEP',
       'android.permission.health.READ_HEART_RATE',
@@ -31,7 +33,7 @@ module.exports = {
   },
   ios: {
     bundleIdentifier: 'id.jurnalrasa.mobile',
-    buildNumber: '7',
+    buildNumber: '8',
     supportsTablet: true,
     entitlements: {
       'com.apple.developer.healthkit': true,

@@ -215,7 +215,9 @@ async function syncAndroidHealthConnect(range, requestPermissions, en) {
 
   const perms = [
     {accessType: 'read', recordType: 'Steps'},
+    {accessType: 'read', recordType: 'Distance'},
     {accessType: 'read', recordType: 'ActiveCaloriesBurned'},
+    {accessType: 'read', recordType: 'TotalCaloriesBurned'},
     {accessType: 'read', recordType: 'ExerciseSession'},
     {accessType: 'read', recordType: 'SleepSession'},
     {accessType: 'read', recordType: 'RestingHeartRate'},
@@ -311,8 +313,9 @@ async function syncAndroidHealthConnect(range, requestPermissions, en) {
     }
   } catch {}
 
-  // 6. Exercise Sessions
+  // 6. Exercise Sessions (including Strava -> Health Connect runs/rides with Distance & ActiveCalories)
   const workouts = [];
+  let sessionKcalTotal = 0;
   try {
     const res = await hc.readRecords('ExerciseSession', {timeRangeFilter: filter});
     const recs = Array.isArray(res?.records) ? res.records : (Array.isArray(res) ? res : []);
@@ -322,23 +325,86 @@ async function syncAndroidHealthConnect(range, requestPermissions, en) {
       if (Number.isNaN(s) || Number.isNaN(e) || e <= s) continue;
       const durMin = Math.max(1, Number(((e - s) / 60000).toFixed(1)));
       const label = (r.title && String(r.title).trim()) || HC_EXERCISE_NAMES[r.exerciseType] || 'Latihan Health Connect';
+      const sessFilter = {operator: 'between', startTime: r.startTime, endTime: r.endTime};
+
+      // Per-session distance (km)
+      let distance_km = null;
+      try {
+        if (typeof hc.aggregateRecord === 'function') {
+          const dAgg = await hc.aggregateRecord({recordType: 'Distance', timeRangeFilter: sessFilter});
+          const km = dAgg?.DISTANCE?.inKilometers ?? (typeof dAgg?.DISTANCE?.inMeters === 'number' ? dAgg.DISTANCE.inMeters / 1000 : null);
+          if (typeof km === 'number' && km > 0.02) distance_km = Number(km.toFixed(2));
+        }
+      } catch {}
+      if (distance_km === null) {
+        try {
+          const dRes = await hc.readRecords('Distance', {timeRangeFilter: sessFilter});
+          const dRecs = Array.isArray(dRes?.records) ? dRes.records : (Array.isArray(dRes) ? dRes : []);
+          if (dRecs.length) {
+            const meters = dRecs.reduce((acc, rec) => acc + (Number(rec.distance?.inMeters) || 0), 0);
+            if (meters > 20) distance_km = Number((meters / 1000).toFixed(2));
+          }
+        } catch {}
+      }
+
+      // Per-session active calories (prefer ActiveCaloriesBurned, fallback TotalCaloriesBurned)
+      let sessKcal = 0;
+      try {
+        if (typeof hc.aggregateRecord === 'function') {
+          const cAgg = await hc.aggregateRecord({recordType: 'ActiveCaloriesBurned', timeRangeFilter: sessFilter});
+          const v = cAgg?.ACTIVE_CALORIES_TOTAL?.inKilocalories;
+          if (typeof v === 'number' && v > 0) sessKcal = Math.round(v);
+        }
+      } catch {}
+      if (sessKcal <= 0) {
+        try {
+          const cRes = await hc.readRecords('ActiveCaloriesBurned', {timeRangeFilter: sessFilter});
+          const cRecs = Array.isArray(cRes?.records) ? cRes.records : (Array.isArray(cRes) ? cRes : []);
+          if (cRecs.length) {
+            sessKcal = Math.round(cRecs.reduce((acc, rec) => acc + (Number(rec.energy?.inKilocalories) || 0), 0));
+          }
+        } catch {}
+      }
+      if (sessKcal <= 0) {
+        try {
+          if (typeof hc.aggregateRecord === 'function') {
+            const tAgg = await hc.aggregateRecord({recordType: 'TotalCaloriesBurned', timeRangeFilter: sessFilter});
+            const v = tAgg?.ENERGY_TOTAL?.inKilocalories;
+            if (typeof v === 'number' && v > 0) sessKcal = Math.round(v);
+          }
+        } catch {}
+      }
+      sessionKcalTotal += sessKcal;
+
+      const originPkg = String(r.metadata?.dataOrigin || '').toLowerCase();
+      const originTag = originPkg.includes('strava') ? 'Strava' : '';
+      const rawNotes = r.notes ? String(r.notes).trim().slice(0, 180) : '';
+      const combinedNotes = [originTag, rawNotes].filter(Boolean).join(' · ').slice(0, 200);
+
       workouts.push({
         external_id: r.metadata?.id ? `hc-${r.metadata.id}` : undefined,
         activity_type: label.slice(0, 100),
-        logged_date: range.date,
+        logged_date: localDateIso(new Date(s)),
         duration_min: durMin,
-        active_kcal: 0,
-        notes: r.notes ? String(r.notes).slice(0, 200) : '',
+        active_kcal: sessKcal,
+        distance_km,
+        notes: combinedNotes,
       });
     }
   } catch {}
+
+  // Prevent double-counting workout active_kcal inside daily steps/wearable active_kcal
+  let nonSessionActiveKcal = active_kcal;
+  if (typeof nonSessionActiveKcal === 'number' && sessionKcalTotal > 0) {
+    nonSessionActiveKcal = Math.max(0, nonSessionActiveKcal - sessionKcalTotal);
+  }
 
   return {
     ok: true,
     source: 'health_connect',
     logged_date: range.date,
     steps,
-    active_kcal,
+    active_kcal: nonSessionActiveKcal,
     sleep_hours,
     resting_hr,
     hrv_ms,
