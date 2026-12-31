@@ -768,8 +768,12 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn, bio){
   const list = getDayActivities(day);
   countEl.textContent = `${list.length} ${words('sesi', 'sessions')}`;
   renderBurnHero();
+  const recent = Array.isArray(latestBundle?.recent_items) ? latestBundle.recent_items : [];
   if (!list.length) {
-   histEl.innerHTML = `<p class="fine">${words('Belum ada sesi aktivitas dicatat hari ini.', 'No activity sessions logged today.')}</p>`;
+   const recentHtml = recent.length
+    ? `<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)"><div class="fine" style="font-weight:600;margin-bottom:6px">${words('Sesi terbaru (hari sebelumnya)', 'Recent sessions (earlier days)')}</div>${recent.map(a => `<div class="vf-act-item" style="padding:8px 0"><div class="rowline" style="align-items:flex-start;gap:10px"><div><div style="font-weight:700;font-size:.84rem">${esc(a.type)} <span class="vf-src-chip">${esc(sourceLabel(a.source, words))}</span></div><div class="fine num">${esc(a.logged_date)} · ${a.dur} ${words('menit', 'min')}${a.distance_km ? ` · ${a.distance_km} km` : ''}</div></div><strong class="num" style="color:var(--burn,#ea580c);white-space:nowrap">−${fmt(a.kcal)} ${words('kkal', 'kcal')}</strong></div></div>`).join('')}</div>`
+    : '';
+   histEl.innerHTML = `<p class="fine">${words('Belum ada sesi aktivitas dicatat hari ini.', 'No activity sessions logged today.')}</p>${recentHtml}`;
    return;
   }
   histEl.innerHTML = list.map((a, idx) => `<div class="vf-act-item">
@@ -1024,8 +1028,11 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn, bio){
        noticeFn?.(words(`${sess} sesi olahraga disinkronkan${dates}.`, `${sess} workout session(s) synced${dates}.`));
       } else if (out.native?.exercise_perm_missing) {
        noticeFn?.(words(`Izin "Olahraga / Exercise" di ${label} belum aktif. Ketuk tombol "Izin Health Connect" untuk mengaktifkannya.`, `Exercise permission in ${label} is not enabled. Tap "Health Permissions" to turn it on.`));
+      } else if (out.native?.debug?.exercise_error) {
+       noticeFn?.(`${label} error: ${out.native.debug.exercise_error}`);
       } else {
-       noticeFn?.(words(`0 sesi ditemukan di ${label} (7 hari terakhir). Pastikan izin tulis Strava aktif di Health Connect; untuk lari lama sebelum tersambung, gunakan Impor GPX.`, `0 sessions found in ${label} (last 7 days). Ensure Strava write access is enabled in Health Connect; for older runs before linking, use Import GPX.`));
+       const verNote = out.native?.apk_version ? ` (APK v${out.native.apk_version}, 30 hari)` : ' (APK lama — build ulang APK v1.7.2 untuk scan 30 hari & fallback Strava)';
+       noticeFn?.(words(`0 sesi ditemukan di ${label}${verNote}. Pastikan Strava sudah menulis data di Health Connect → Data dan akses → Olahraga.`, `0 sessions found in ${label}${verNote}. Check Health Connect → Data & access → Exercise to confirm Strava wrote data.`));
       }
      }
     } catch (e) {

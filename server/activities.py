@@ -210,6 +210,13 @@ def get_day_activity_summary(c, user_id: str, d_str: str) -> dict:
         wearable["steps_kcal"] = steps_kcal
         wearable["steps_deduped"] = steps_deduped
     total_kcal = activity_kcal + steps_kcal
+    recent_rows = c.all(
+        """SELECT * FROM activity_logs
+           WHERE user_id=? AND logged_date<>?
+           ORDER BY logged_date DESC, created_at DESC LIMIT 5""",
+        (user_id, d_str),
+    )
+    recent_items = [_serialize_row(r) for r in recent_rows]
     return {
         "date": d_str,
         "activity_kcal": activity_kcal,
@@ -218,6 +225,7 @@ def get_day_activity_summary(c, user_id: str, d_str: str) -> dict:
         "total_kcal": total_kcal,
         "sessions": len(items),
         "items": items,
+        "recent_items": recent_items,
         "wearable": wearable,
     }
 

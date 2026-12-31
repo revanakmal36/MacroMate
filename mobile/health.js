@@ -313,24 +313,61 @@ async function syncAndroidHealthConnect(range, requestPermissions, en) {
     }
   } catch {}
 
-  // 6. Exercise Sessions (scan last 7 days so Strava -> Health Connect runs/rides are never missed due to date boundary)
+  // 6. Exercise Sessions (30-day lookback = Health Connect default window + Strava Distance fallback + real diagnostics)
   const workouts = [];
   let sessionKcalToday = 0;
   let exercisePermMissing = false;
+  let grantedTypes = [];
+  let exerciseError = '';
+  let stravaDistCount = 0;
   try {
     if (typeof hc.getGrantedPermissions === 'function') {
       const gp = await hc.getGrantedPermissions();
-      if (Array.isArray(gp) && !gp.some(p => p?.recordType === 'ExerciseSession')) {
-        exercisePermMissing = true;
+      if (Array.isArray(gp)) {
+        grantedTypes = gp.map(p => p?.recordType).filter(Boolean);
+        if (!grantedTypes.includes('ExerciseSession')) exercisePermMissing = true;
       }
     }
-  } catch {}
-  const weekStartIso = new Date(range.start.getTime() - 6 * 86400000).toISOString();
-  const workoutFilter = {operator: 'between', startTime: weekStartIso, endTime: range.endIso};
+  } catch (err) {
+    exerciseError = String(err?.message || '');
+  }
+
+  const monthStartIso = new Date(range.start.getTime() - 29 * 86400000).toISOString();
+  const workoutFilter = {operator: 'between', startTime: monthStartIso, endTime: range.endIso};
+
+  const readWindowKcal = async (startTime, endTime) => {
+    const wf = {operator: 'between', startTime, endTime};
+    let kcal = 0;
+    try {
+      if (typeof hc.aggregateRecord === 'function') {
+        const cAgg = await hc.aggregateRecord({recordType: 'ActiveCaloriesBurned', timeRangeFilter: wf});
+        const v = cAgg?.ACTIVE_CALORIES_TOTAL?.inKilocalories;
+        if (typeof v === 'number' && v > 0) kcal = Math.round(v);
+      }
+    } catch {}
+    if (kcal <= 0) {
+      try {
+        const cRes = await hc.readRecords('ActiveCaloriesBurned', {timeRangeFilter: wf});
+        const cRecs = Array.isArray(cRes?.records) ? cRes.records : (Array.isArray(cRes) ? cRes : []);
+        if (cRecs.length) kcal = Math.round(cRecs.reduce((acc, rec) => acc + (Number(rec.energy?.inKilocalories) || 0), 0));
+      } catch {}
+    }
+    if (kcal <= 0) {
+      try {
+        if (typeof hc.aggregateRecord === 'function') {
+          const tAgg = await hc.aggregateRecord({recordType: 'TotalCaloriesBurned', timeRangeFilter: wf});
+          const v = tAgg?.ENERGY_TOTAL?.inKilocalories;
+          if (typeof v === 'number' && v > 0) kcal = Math.round(v);
+        }
+      } catch {}
+    }
+    return kcal;
+  };
+
   try {
     const res = await hc.readRecords('ExerciseSession', {timeRangeFilter: workoutFilter});
     const recs = Array.isArray(res?.records) ? res.records : (Array.isArray(res) ? res : []);
-    for (const r of recs.slice(0, 20)) {
+    for (const r of recs.slice(0, 30)) {
       const s = Date.parse(r.startTime);
       const e = Date.parse(r.endTime);
       if (Number.isNaN(s) || Number.isNaN(e) || e <= s) continue;
@@ -338,7 +375,6 @@ async function syncAndroidHealthConnect(range, requestPermissions, en) {
       const label = (r.title && String(r.title).trim()) || HC_EXERCISE_NAMES[r.exerciseType] || 'Latihan Health Connect';
       const sessFilter = {operator: 'between', startTime: r.startTime, endTime: r.endTime};
 
-      // Per-session distance (km)
       let distance_km = null;
       try {
         if (typeof hc.aggregateRecord === 'function') {
@@ -358,37 +394,11 @@ async function syncAndroidHealthConnect(range, requestPermissions, en) {
         } catch {}
       }
 
-      // Per-session active calories (prefer ActiveCaloriesBurned, fallback TotalCaloriesBurned)
-      let sessKcal = 0;
-      try {
-        if (typeof hc.aggregateRecord === 'function') {
-          const cAgg = await hc.aggregateRecord({recordType: 'ActiveCaloriesBurned', timeRangeFilter: sessFilter});
-          const v = cAgg?.ACTIVE_CALORIES_TOTAL?.inKilocalories;
-          if (typeof v === 'number' && v > 0) sessKcal = Math.round(v);
-        }
-      } catch {}
-      if (sessKcal <= 0) {
-        try {
-          const cRes = await hc.readRecords('ActiveCaloriesBurned', {timeRangeFilter: sessFilter});
-          const cRecs = Array.isArray(cRes?.records) ? cRes.records : (Array.isArray(cRes) ? cRes : []);
-          if (cRecs.length) {
-            sessKcal = Math.round(cRecs.reduce((acc, rec) => acc + (Number(rec.energy?.inKilocalories) || 0), 0));
-          }
-        } catch {}
-      }
-      if (sessKcal <= 0) {
-        try {
-          if (typeof hc.aggregateRecord === 'function') {
-            const tAgg = await hc.aggregateRecord({recordType: 'TotalCaloriesBurned', timeRangeFilter: sessFilter});
-            const v = tAgg?.ENERGY_TOTAL?.inKilocalories;
-            if (typeof v === 'number' && v > 0) sessKcal = Math.round(v);
-          }
-        } catch {}
-      }
+      const sessKcal = await readWindowKcal(r.startTime, r.endTime);
       const sessDate = localDateIso(new Date(s));
       if (sessDate === range.date) sessionKcalToday += sessKcal;
 
-      const originPkg = String(r.metadata?.dataOrigin || '').toLowerCase();
+      const originPkg = String(r.metadata?.dataOrigin?.packageName || r.metadata?.dataOrigin || '').toLowerCase();
       const originTag = originPkg.includes('strava') ? 'Strava' : '';
       const rawNotes = r.notes ? String(r.notes).trim().slice(0, 180) : '';
       const combinedNotes = [originTag, rawNotes].filter(Boolean).join(' · ').slice(0, 200);
@@ -403,7 +413,43 @@ async function syncAndroidHealthConnect(range, requestPermissions, en) {
         notes: combinedNotes,
       });
     }
-  } catch {}
+  } catch (err) {
+    exerciseError = String(err?.message || err || 'ExerciseSession read failed');
+  }
+
+  // Fallback: if Strava wrote Distance records to Health Connect without an ExerciseSession, synthesize them cleanly
+  if (workouts.length === 0) {
+    try {
+      const dRes = await hc.readRecords('Distance', {timeRangeFilter: workoutFilter});
+      const dRecs = Array.isArray(dRes?.records) ? dRes.records : (Array.isArray(dRes) ? dRes : []);
+      const stravaRecs = dRecs.filter(r => {
+        const pkg = String(r.metadata?.dataOrigin?.packageName || r.metadata?.dataOrigin || '').toLowerCase();
+        return pkg.includes('strava');
+      });
+      stravaDistCount = stravaRecs.length;
+      for (const r of stravaRecs.slice(0, 20)) {
+        const s = Date.parse(r.startTime);
+        const e = Date.parse(r.endTime);
+        if (Number.isNaN(s) || Number.isNaN(e) || e <= s) continue;
+        const durMin = Math.max(1, Number(((e - s) / 60000).toFixed(1)));
+        const meters = Number(r.distance?.inMeters) || 0;
+        if (meters < 100) continue;
+        const distKm = Number((meters / 1000).toFixed(2));
+        const sessKcal = await readWindowKcal(r.startTime, r.endTime);
+        const sessDate = localDateIso(new Date(s));
+        if (sessDate === range.date) sessionKcalToday += sessKcal;
+        workouts.push({
+          external_id: r.metadata?.id ? `hc-strava-${r.metadata.id}` : undefined,
+          activity_type: distKm / (durMin / 60) >= 6.5 ? 'Lari' : 'Jalan cepat',
+          logged_date: sessDate,
+          duration_min: durMin,
+          active_kcal: sessKcal,
+          distance_km: distKm,
+          notes: 'Strava · Health Connect',
+        });
+      }
+    } catch {}
+  }
 
   // Prevent double-counting today's workout active_kcal inside daily steps/wearable active_kcal
   let nonSessionActiveKcal = active_kcal;
@@ -414,6 +460,7 @@ async function syncAndroidHealthConnect(range, requestPermissions, en) {
   return {
     ok: true,
     source: 'health_connect',
+    apk_version: '1.7.2',
     logged_date: range.date,
     steps,
     active_kcal: nonSessionActiveKcal,
@@ -422,6 +469,12 @@ async function syncAndroidHealthConnect(range, requestPermissions, en) {
     hrv_ms,
     workouts,
     exercise_perm_missing: exercisePermMissing,
+    debug: {
+      granted_count: grantedTypes.length,
+      has_exercise_perm: grantedTypes.includes('ExerciseSession'),
+      exercise_error: exerciseError,
+      strava_dist_count: stravaDistCount,
+    },
   };
 }
 
