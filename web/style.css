@@ -2110,3 +2110,13 @@ select{
 .vf-preset-chip:hover{border-color:var(--brand);color:var(--brand)}
 .vf-est-footer{flex-wrap:wrap;gap:10px;margin-top:4px;align-items:center}
 @media (max-width:560px){.vf-burn-splits{grid-template-columns:1fr}}
+
+/* === VibeFuel v5.8.2 Separated Health Connect & Strava Controls === */
+.vf-sync-stack{display:flex;flex-direction:column;gap:8px}
+.vf-sync-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.vf-strava-btn{display:inline-flex;align-items:center;gap:7px;padding:8px 13px;border-radius:10px;border:1px solid rgba(252,76,2,.45);background:rgba(252,76,2,.1);color:var(--ink);font-size:.82rem;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s}
+.vf-strava-btn:hover{background:rgba(252,76,2,.18);border-color:#fc4c02}
+.vf-strava-btn.is-connected{background:#fc4c02;border-color:#fc4c02;color:#fff}
+.vf-strava-dot{width:8px;height:8px;border-radius:999px;background:#fc4c02;flex:none}
+.vf-strava-btn.is-connected .vf-strava-dot{background:#fff}
+.vf-gpx-btn{padding:7px 12px;font-size:.8rem}

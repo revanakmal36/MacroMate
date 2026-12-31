@@ -135,7 +135,7 @@ def _map_strava_activity(act: dict, weight_kg: float) -> dict:
         # Cycling mechanical kJ ~ kcal burned (human efficiency ~24%)
         kcal = float(act["kilojoules"])
     else:
-        kcal = met * weight_kg * (dur_min / 60.0)
+        kcal = ((max(1.8, met) - 1.0) * 3.5 * weight_kg / 200.0) * dur_min
     kcal = round(max(0.0, min(10000.0, kcal)), 1)
 
     avg_hr = float(act["average_heartrate"]) if act.get("average_heartrate") else None

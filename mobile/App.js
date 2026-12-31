@@ -241,13 +241,16 @@ function Journal() {
     try {
       const u = new URL(req.url);
       if (u.origin === origin) return true;
+      // Allow Strava OAuth login/authorization flow inside WebView so callback returns straight to VibeFuel
+      if ((u.origin === 'https://www.strava.com' || u.origin === 'https://strava.com') && (u.pathname.startsWith('/oauth/') || u.pathname.startsWith('/login') || u.pathname.startsWith('/session'))) return true;
       const recipeLink = (u.origin === 'https://www.google.com' && u.pathname === '/search') ||
         (u.origin === 'https://www.youtube.com' && ['/results', '/watch'].includes(u.pathname));
       const healthSource = (u.origin === 'https://www.who.int' && (u.pathname === '/news-room/fact-sheets/detail/healthy-diet' || u.pathname.startsWith('/publications/'))) ||
         (u.origin === 'https://www.nhs.uk' && u.pathname === '/conditions/malnutrition/') ||
         (u.origin === 'https://pubmed.ncbi.nlm.nih.gov' && /^\/\d+\/$/.test(u.pathname));
       const companionApp = u.origin === 'https://strava-opal.vercel.app';
-      if (recipeLink || healthSource || companionApp || u.origin === 'https://doi.org') Linking.openURL(u.href).catch(() => {});
+      const stravaSettings = (u.origin === 'https://www.strava.com' && u.pathname.startsWith('/settings'));
+      if (recipeLink || healthSource || companionApp || stravaSettings || u.origin === 'https://doi.org') Linking.openURL(u.href).catch(() => {});
     } catch {}
     return false;
   }

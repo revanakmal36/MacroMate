@@ -176,19 +176,45 @@ def get_day_activity_summary(c, user_id: str, d_str: str) -> dict:
     )
     weight_kg, height_cm = _user_bio_metrics(c, user_id)
     activity_kcal = sum(int(i["kcal"]) for i in items)
+
+    # Estimate overlapping steps from foot-based workout sessions (Strava/GPX/manual) to avoid double-counting with phone steps
+    overlap_steps = 0
+    for it in items:
+        t_low = str(it.get("type") or "").lower()
+        is_run = any(k in t_low for k in ("lari", "run", "jog", "trail", "futsal", "sepak", "basket"))
+        is_walk = any(k in t_low for k in ("jalan", "walk", "hik"))
+        if not (is_run or is_walk):
+            continue
+        dist = float(it.get("distance_km") or 0)
+        dur = float(it.get("dur") or 0)
+        if dist > 0:
+            overlap_steps += round(dist * (1280 if is_run else 1380))
+        elif dur > 0:
+            overlap_steps += round(dur * (145 if is_run else 105))
+
     steps_kcal = 0
+    steps_deduped = False
     if wearable:
-        if wearable.get("active_kcal") is not None and float(wearable["active_kcal"]) > 0:
-            steps_kcal = round(float(wearable["active_kcal"]))
-        elif wearable.get("steps"):
-            steps_kcal = _calc_steps_active_kcal(int(wearable["steps"]), weight_kg, height_cm)
         wearable = dict(wearable)
+        raw_steps = int(wearable["steps"]) if wearable.get("steps") is not None else 0
+        if raw_steps > 0 and overlap_steps > 0:
+            net_steps = max(0, raw_steps - overlap_steps)
+            steps_kcal = _calc_steps_active_kcal(net_steps, weight_kg, height_cm)
+            steps_deduped = True
+            wearable["net_steps"] = net_steps
+            wearable["overlap_steps"] = min(raw_steps, overlap_steps)
+        elif wearable.get("active_kcal") is not None and float(wearable["active_kcal"]) > 0:
+            steps_kcal = round(float(wearable["active_kcal"]))
+        elif raw_steps > 0:
+            steps_kcal = _calc_steps_active_kcal(raw_steps, weight_kg, height_cm)
         wearable["steps_kcal"] = steps_kcal
+        wearable["steps_deduped"] = steps_deduped
     total_kcal = activity_kcal + steps_kcal
     return {
         "date": d_str,
         "activity_kcal": activity_kcal,
         "steps_kcal": steps_kcal,
+        "steps_deduped": steps_deduped,
         "total_kcal": total_kcal,
         "sessions": len(items),
         "items": items,

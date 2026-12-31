@@ -536,7 +536,7 @@ function burnHeroInnerHtml(b, words, inc){
   <div class="vf-burn-split">
    <span class="vf-dot vf-dot-steps"></span>
    <div>
-    <small>${words('Langkah harian', 'Daily steps')}${b.steps != null ? ` (${fmt(b.steps)})` : ''}</small>
+    <small>${words('Langkah harian', 'Daily steps')}${b.steps != null ? ` (${fmt(b.steps)})` : ''}${b.wearable?.steps_deduped ? ` · ${words('non-sesi', 'net')}` : ''}</small>
     <strong class="num">${fmt(b.stepsKcal)} ${words('kkal', 'kcal')}</strong>
    </div>
   </div>
@@ -634,10 +634,25 @@ export function olahragaActivityHtml(day, words, bio){
      <p class="fine" id="vf-wearable-line" style="margin:0 0 10px">${wText
       ? esc(wText)
       : words('Sinkronkan Health Connect / Apple Health atau impor file .GPX, .TCX, atau .JSON.', 'Sync Health Connect / Apple Health or import .GPX, .TCX, or .JSON files.')}</p>
-     <div class="vf-bridge-actions">
-      <span id="vf-health-slot" class="vf-inline-slot" hidden></span>
-      <span id="vf-strava-slot" class="vf-inline-slot" hidden></span>
-      <button type="button" class="btn" id="vf-sl-toggle" style="padding:8px 13px;font-size:.82rem">${words('Impor GPX / TCX / JSON', 'Import GPX / TCX / JSON')}</button>
+     <div class="vf-sync-stack">
+      <div class="vf-sync-row">
+       <span id="vf-health-slot" class="vf-inline-slot" hidden></span>
+       <span id="vf-strava-slot" class="vf-inline-slot"></span>
+      </div>
+      <div class="vf-sync-row">
+       <button type="button" class="ghost vf-gpx-btn" id="vf-sl-toggle">${words('Impor file GPX / TCX / JSON', 'Import GPX / TCX / JSON file')}</button>
+      </div>
+     </div>
+     <div class="vf-sl-drawer" id="vf-strava-guide" hidden>
+      <div class="rowline" style="margin-bottom:6px">
+       <strong style="font-size:.82rem">${words('Aktifkan sinkronisasi Strava gratis', 'Enable free Strava sync')}</strong>
+       <button type="button" class="ghost" id="vf-strava-guide-close" style="padding:4px 10px;font-size:.76rem">${words('Tutup', 'Close')}</button>
+      </div>
+      <ol class="fine" style="margin:0 0 8px;padding-left:18px;line-height:1.5">
+       <li>${words('Buka', 'Open')} <a href="https://www.strava.com/settings/api" target="_blank" rel="noopener noreferrer">strava.com/settings/api ↗</a> ${words('dan buat aplikasi gratis (Callback Domain: macro-mate-chi.vercel.app).', 'and create a free app (Callback Domain: macro-mate-chi.vercel.app).')}</li>
+       <li>${words('Masukkan STRAVA_CLIENT_ID dan STRAVA_CLIENT_SECRET di Vercel Environment Variables, lalu redeploy.', 'Add STRAVA_CLIENT_ID and STRAVA_CLIENT_SECRET in Vercel Environment Variables, then redeploy.')}</li>
+       <li>${words('Setelah aktif, tombol Hubungkan Strava langsung menarik semua sesi lari/sepeda di Web & HP.', 'Once active, Connect Strava pulls all your runs/rides automatically on Web & Mobile.')}</li>
+      </ol>
      </div>
      <div class="vf-sl-drawer" id="vf-sl-drawer" hidden>
       <div class="rowline" style="margin-bottom:6px">
@@ -1002,7 +1017,7 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn, bio){
   if (!stravaSlot || !apiFn) return;
   if (st?.connected) {
    const ath = st.athlete_name ? ` (${esc(st.athlete_name)})` : '';
-   stravaSlot.innerHTML = `<button type="button" class="ghost" id="vf-strava-sync" style="padding:8px 12px;font-size:.82rem">${words('Sinkronkan Strava', 'Sync Strava')}${ath}</button><button type="button" class="ghost" id="vf-strava-disc" style="padding:8px 10px;font-size:.78rem;color:var(--muted)">${words('Putuskan', 'Disconnect')}</button>`;
+   stravaSlot.innerHTML = `<button type="button" class="vf-strava-btn is-connected" id="vf-strava-sync"><span class="vf-strava-dot" aria-hidden="true"></span>${words('Sinkronkan Strava', 'Sync Strava')}${ath}</button><button type="button" class="ghost" id="vf-strava-disc" style="padding:8px 10px;font-size:.78rem;color:var(--muted)">${words('Putuskan', 'Disconnect')}</button>`;
    stravaSlot.hidden = false;
    const syncBtn = stravaSlot.querySelector('#vf-strava-sync');
    const discBtn = stravaSlot.querySelector('#vf-strava-disc');
@@ -1035,7 +1050,7 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn, bio){
     }
    };
   } else if (st?.configured) {
-   stravaSlot.innerHTML = `<button type="button" class="ghost" id="vf-strava-btn" style="padding:8px 12px;font-size:.82rem">${words('Hubungkan Strava', 'Connect Strava')}</button>`;
+   stravaSlot.innerHTML = `<button type="button" class="vf-strava-btn" id="vf-strava-btn"><span class="vf-strava-dot" aria-hidden="true"></span>${words('Hubungkan Strava', 'Connect Strava')}</button>`;
    stravaSlot.hidden = false;
    const connBtn = stravaSlot.querySelector('#vf-strava-btn');
    if (connBtn) connBtn.onclick = async () => {
@@ -1050,8 +1065,13 @@ export function bindOlahragaActivity(root, day, words, apiFn, noticeFn, bio){
     }
    };
   } else {
-   stravaSlot.innerHTML = '';
-   stravaSlot.hidden = true;
+   stravaSlot.innerHTML = `<button type="button" class="vf-strava-btn" id="vf-strava-setup-btn"><span class="vf-strava-dot" aria-hidden="true"></span>${words('Hubungkan Strava', 'Connect Strava')}</button>`;
+   stravaSlot.hidden = false;
+   const guide = root.querySelector('#vf-strava-guide');
+   const guideClose = root.querySelector('#vf-strava-guide-close');
+   const setupBtn = stravaSlot.querySelector('#vf-strava-setup-btn');
+   if (setupBtn && guide) setupBtn.onclick = () => { guide.hidden = !guide.hidden; };
+   if (guideClose && guide) guideClose.onclick = () => { guide.hidden = true; };
   }
  };
 
